@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     try:
         assert api(c,'health')=={'status':'ok','version':'4.3','privateMode':True};api(c,'state',status=401)
         assert json.loads(req(c,'/manifest.webmanifest')[0])['display']=='standalone'
-        assert b'francisco-v43' in req(c,'/sw.js')[0]
+        assert b"importScripts('./version.js')" in req(c,'/sw.js')[0] and b'NURTURE_VERSION' in req(c,'/version.js')[0]
         reg(a,'parent1');assert any(x.secure and x.has_nonstandard_attr('HttpOnly') for x in aj)
         reg(c,'outsider',status=403);inv=api(a,'invite',{})['invite'];reg(b,'parent2',inv);reg(c,'replay',inv,400)
         s={'version':1,'active':'demo','theme':'light','babies':[{'id':'demo','name':'Demo','birth':'2025-03-01T10:00','interval':180}],'entries':[],'measures':[],'appointments':[],'observations':[],'sleepTimers':{}}
