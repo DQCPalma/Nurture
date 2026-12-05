@@ -25,3 +25,4 @@ jobs:
           node test_intelligence.cjs
           node test_v4.cjs
           node test_v42.cjs
+          node test_docimport.cjs

@@ -12,3 +12,7 @@ Earlier release notes: V41.md, V42.md, V43.md, HOTFIX_V431.md.
 ## Unreleased — demo + native builds
 - Added `demo/` with synthetic-data browser demo builder.
 - First Windows installer (unsigned) and Android debug APK built locally; not validated on physical devices. See demo/README.md.
+
+## Unreleased — document import
+- New "Importar documentos": local PDF/DOCX/text parsing that proposes profile, growth and calendar updates for review (docs/DOCUMENT_IMPORT.md). No network/AI use; clinical plan never auto-changed.
+- GitHub Pages auto-deploy of the synthetic demo on push to main.
