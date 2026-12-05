@@ -1,4 +1,5 @@
 import json, os, subprocess, sys, tempfile, time, urllib.request, urllib.error, http.cookiejar
+import sys as _s; _s.stdout.reconfigure(encoding='utf-8',errors='replace')
 from pathlib import Path
 ROOT=Path(__file__).parent
 PORT=18765; BASE=f'http://localhost:{PORT}'
@@ -10,8 +11,8 @@ def req(c,p,data=None,expected=200,origin=BASE):
     except urllib.error.HTTPError as e: status=e.code; val=json.load(e)
     assert status==expected,(p,status,val,expected); return val
 def reg(c,n,invite=''):return req(c,'register',{'name':n,'email':n+'@example.test','password':'Strong-test-only-123','family':'Demo','invite':invite})
-with tempfile.TemporaryDirectory() as d:
-    env={**os.environ,'PORT':str(PORT),'FRANCISCO_ORIGIN':BASE,'FRANCISCO_DB':d+'/test.sqlite3'}
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+    env={**os.environ,'PYTHONUTF8':'1','PORT':str(PORT),'FRANCISCO_ORIGIN':BASE,'FRANCISCO_DB':d+'/test.sqlite3'}
     proc=subprocess.Popen([sys.executable,str(ROOT/'server.py')],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     try:
         for _ in range(50):
@@ -50,4 +51,4 @@ with tempfile.TemporaryDirectory() as d:
                 p.wait_for_function('fc.members.length===2');p.screenshot(path='/mnt/data/Francisco_V2_Family_Cloud.png',full_page=True);p.evaluate("go('dashboard')");p.screenshot(path='/mnt/data/Francisco_V2_Dashboard.png',full_page=True)
                 assert not errors,errors;print('Chromium: PASS — UI create/join, real two-session sync, offline merge, conflict resolution, persistence on reload, no JS errors');browser.close()
     finally:
-        proc.terminate();proc.wait(timeout=5); print(proc.stdout.read().decode()[:2000])
+        proc.terminate();proc.wait(timeout=5); print(proc.stdout.read().decode('utf-8','replace')[:2000])

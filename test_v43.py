@@ -2,7 +2,7 @@
 import tempfile, subprocess, sys, os, ssl, threading, json, urllib.request, urllib.error, http.cookiejar
 from pathlib import Path
 from http.server import ThreadingHTTPServer
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     t=Path(tmp);cert=t/'cert.pem';key=t/'key.pem'
     subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-keyout',str(key),'-out',str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     os.environ.update(FRANCISCO_DB=str(t/'db.sqlite3'),FRANCISCO_ORIGIN='https://localhost',FRANCISCO_SINGLE_FAMILY='1')

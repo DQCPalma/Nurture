@@ -1,7 +1,7 @@
 import os,sys,time,json,tempfile,subprocess,urllib.request,urllib.error,sqlite3
 from pathlib import Path
 PORT=18766;BASE=f'http://127.0.0.1:{PORT}';ORIGIN='https://private.example.test';ROOT=Path(__file__).parent
-with tempfile.TemporaryDirectory() as d:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
  env={**os.environ,'PORT':str(PORT),'FRANCISCO_DB':d+'/test.sqlite3','FRANCISCO_ORIGIN':ORIGIN}; p=subprocess.Popen([sys.executable,str(ROOT/'server.py')],env=env,stdout=subprocess.DEVNULL)
  def req(path,data=None,token=None,status=200,native=True,origin=None):
   h={'Content-Type':'application/json'}

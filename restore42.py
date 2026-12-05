@@ -2,6 +2,7 @@
 Never switch a live server to a recovered database without reconciling local caches.
 """
 import argparse,sqlite3,os
+from contextlib import closing
 from pathlib import Path
 
 def restore(source,dest):
@@ -11,7 +12,7 @@ def restore(source,dest):
     if any(Path(str(dest)+s).exists() for s in ('','-wal','-shm','-journal')): raise FileExistsError('Destino já existe')
     fd=os.open(dest,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);os.close(fd)
     try:
-        with sqlite3.connect(source.as_uri()+'?mode=ro',uri=True) as a, sqlite3.connect(dest) as b:
+        with closing(sqlite3.connect(source.as_uri()+'?mode=ro',uri=True)) as a, closing(sqlite3.connect(dest)) as b:
             if a.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]: raise ValueError('Backup corrompido')
             a.backup(b);b.execute('PRAGMA foreign_keys=ON')
             tables={r[0] for r in b.execute("SELECT name FROM sqlite_master WHERE type='table'")}

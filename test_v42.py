@@ -2,7 +2,7 @@ import os,sys,time,json,tempfile,subprocess,urllib.request,urllib.error,sqlite3,
 from pathlib import Path
 from restore42 import restore
 ROOT=Path(__file__).parent
-with tempfile.TemporaryDirectory() as d:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
  with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
  db=Path(d)/'data.sqlite3';env={**os.environ,'PORT':str(port),'FRANCISCO_DB':str(db),'FRANCISCO_ORIGIN':'https://private.example.test','FRANCISCO_BIND':'127.0.0.1'};p=subprocess.Popen([sys.executable,str(ROOT/'server.py')],env=env,stdout=subprocess.DEVNULL)
  def req(path,data=None,token=None,status=200):
