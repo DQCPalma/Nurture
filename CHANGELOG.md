@@ -25,3 +25,6 @@ Earlier release notes: V41.md, V42.md, V43.md, HOTFIX_V431.md.
 - Android: immersive full screen (status/navigation bars hidden, swipe to reveal).
 - Android APK now signed with a persistent release key kept outside the repo (~/.nurture-signing). One-time reinstall needed from earlier debug APKs.
 - `scripts/release.sh` builds and publishes all artifacts.
+
+## 4.3.4 — update confirmation
+- After an in-app update the app confirms the new version. Web-only change (Android updates over the air, no reinstall).

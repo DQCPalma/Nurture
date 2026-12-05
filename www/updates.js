@@ -52,6 +52,8 @@ function box(){
 // Acrescenta o cartão "Atualizações" às Definições
 if(typeof root.settings==='function'){const orig=root.settings;root.settings=function(){return orig.apply(this,arguments)+`<section class="card" style="margin-top:18px"><div class="cardhead"><h2>Atualizações</h2></div><div id="updBox">${box()}</div></section>`}}
 Object.assign(root,{checkUpdates,installUpdate});
+// Depois de uma atualização, confirma a versão nova ao utilizador
+try{const k='nurture.lastVersion',prev=localStorage.getItem(k);if(prev&&prev!==current()&&typeof toast==='function')setTimeout(()=>toast('Nurture atualizado para a versão '+current()+'.'),1500);localStorage.setItem(k,current())}catch(e){}
 // Verificação silenciosa ao abrir (máx. 1x/dia), só nas apps nativas
 if(platform()!=='web'){try{const k='nurture.updcheck',last=+localStorage.getItem(k)||0;if(Date.now()-last>864e5){localStorage.setItem(k,String(Date.now()));setTimeout(()=>checkUpdates().then(()=>{if(['available','apk'].includes(st.state)&&typeof toast==='function')toast('Há uma atualização do Nurture. Abre Definições → Atualizações.')}),4000)}}catch(e){}}
 })(typeof window!=='undefined'?window:globalThis);
