@@ -1,5 +1,7 @@
-import {Capacitor} from '@capacitor/core';import {LocalNotifications as L} from '@capacitor/local-notifications';
+import {Capacitor} from '@capacitor/core';import {LocalNotifications as L} from '@capacitor/local-notifications';import {CapacitorUpdater as U} from '@capgo/capacitor-updater';
 if(Capacitor.isNativePlatform()){
+ U.notifyAppReady().catch(()=>{});
+ window.NurtureOTA={info:async()=>{const c=await U.current();return {native:c.native,bundle:c.bundle&&c.bundle.version}},apply:async(url,version,checksum)=>{if(!/^https:\/\/github\.com\/DQCPalma\/Nurture\/releases\/download\//.test(url))throw Error('Origem de atualização não autorizada');const b=await U.download({url,version,...(checksum?{checksum}:{})});await U.set({id:b.id})}};
  const android=Capacitor.getPlatform()==='android';
  const ids=Array.from({length:60},(_,i)=>920100+i);const testId=920199;
  async function permission(){let s=await L.checkPermissions();if(s.display!=='granted')s=await L.requestPermissions();return s.display==='granted'}

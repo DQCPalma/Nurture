@@ -2,3 +2,39 @@ import fs from 'node:fs';const p=new URL('./android/app/src/main/AndroidManifest
 
 // Keep Android version in sync with package.json (e.g. 4.3.2 -> versionCode 40302).
 const pkg=JSON.parse(fs.readFileSync(new URL('./package.json',import.meta.url),'utf8'));const [ma,mi,pa]=pkg.version.split('.').map(Number);const g=new URL('./android/app/build.gradle',import.meta.url);let gs=fs.readFileSync(g,'utf8');gs=gs.replace(/versionCode \d+/,`versionCode ${ma*10000+mi*100+pa}`).replace(/versionName "[^"]*"/,`versionName "${pkg.version}"`);fs.writeFileSync(g,gs);
+
+// Immersive full screen: hide status + navigation bars; swipe from the edge shows them temporarily.
+const act=new URL('./android/app/src/main/java/pt/francisco/babycare/MainActivity.java',import.meta.url);
+fs.writeFileSync(act,`package pt.francisco.babycare;
+
+import android.os.Bundle;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        hideSystemBars();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
+    private void hideSystemBars() {
+        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        c.hide(WindowInsetsCompat.Type.systemBars());
+    }
+}
+`);
+
+// Release signing from a keystore kept OUTSIDE the repo (~/.nurture-signing/keystore.properties).
+import os from 'node:os';import path from 'node:path';
+const props=path.join(os.homedir(),'.nurture-signing','keystore.properties');
+if(fs.existsSync(props)){let gs2=fs.readFileSync(g,'utf8');if(!gs2.includes('nurtureRelease')){gs2=gs2.replace(/android\s*\{/,`android {\n    signingConfigs {\n        nurtureRelease {\n            def p = new Properties(); file('${props.split(path.sep).join('/')}').withInputStream { p.load(it) }\n            storeFile file(p.storeFile); storePassword p.storePassword; keyAlias p.keyAlias; keyPassword p.keyPassword\n        }\n    }`).replace(/buildTypes\s*\{\s*release\s*\{/,m=>m+'\n            signingConfig signingConfigs.nurtureRelease');fs.writeFileSync(g,gs2)}}

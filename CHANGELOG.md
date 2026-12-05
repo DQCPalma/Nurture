@@ -19,3 +19,9 @@ Earlier release notes: V41.md, V42.md, V43.md, HOTFIX_V431.md.
 
 ## 4.3.2 — OCR
 - Local OCR (tesseract.js 5.1.1, Portuguese) for photos and scanned PDFs in document import. Verified in Chrome via server.py and in the packaged Windows app; Android APK built but not run on a device.
+
+## 4.3.3 — in-app updates + Android full screen
+- Settings → "Atualizações": Windows updates via electron-updater (GitHub Releases); Android updates the web part over the air (@capgo/capacitor-updater 8.54.2, SHA-256 checked, only from this repo's releases) and falls back to the APK when native code changed (`native/mobile/min-native.txt`); web reloads.
+- Android: immersive full screen (status/navigation bars hidden, swipe to reveal).
+- Android APK now signed with a persistent release key kept outside the repo (~/.nurture-signing). One-time reinstall needed from earlier debug APKs.
+- `scripts/release.sh` builds and publishes all artifacts.

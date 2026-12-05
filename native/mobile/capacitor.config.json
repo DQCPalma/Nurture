@@ -9,6 +9,11 @@
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_launcher_foreground"
+    },
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "resetWhenUpdate": true,
+      "appReadyTimeout": 15000
     }
   }
 }
