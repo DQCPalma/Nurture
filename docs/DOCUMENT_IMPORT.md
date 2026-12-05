@@ -21,3 +21,6 @@ Definições → Dados e segurança → **Importar documentos**. Aceita vários 
 - `.doc`, `.odt` e `.pages`: guardar como `.docx` ou PDF.
 - Reconhece sobretudo português; tabelas complexas em PDF podem perder a associação entre linhas.
 - Testado com documentos sintéticos (`test_docimport.cjs` e um teste de ponta a ponta no Chrome), não com boletins reais.
+
+## Diários de tomas (4.3.5)
+Os diários escritos à mão no Word/Notas também são reconhecidos: um bloco por hora (`22h15`), `Bebeu 30`, `Coco - sim amarelo`, `Xixi pouco`, `dúvida se fez xixi` (registado como duvidoso), `n/a` ou vazio (não registado). O dia vem dos cabeçalhos (`1 DEZ`) e avança à meia-noite; se um cabeçalho contradizer a sequência das horas, as datas avançam e a revisão avisa disso. As tomas ficam como biberão: fórmula, ou leite materno se o perfil indicar amamentação. O texto original fica na nota de cada registo.

@@ -36,3 +36,48 @@ assert.equal(parseBabyText('Peso: 4200 g',{now}).measures.length,0);
 // Future birth rejected
 assert.equal(parseBabyText('Data de nascimento: 01/01/2027',{now}).profile.birth,undefined);
 console.log('PASS docimport: profile, measures, appointments, plausibility, no clinical auto-change');
+
+// Informal feeding diary (synthetic, mirrors common parent notes)
+{const now2=new Date('2026-12-05T12:00').getTime();
+const diary=`Martim
+3,100kg
+nasceu às 10h20
+dia 1 de Dez 2026
+1 DEZ
+20h15
+Bebeu 20
+Coco, duvida se fez xixi mas parece
+23h30
+Bebeu 25 mas dps bolsou
+Xixi sim coco nao
+2 DEZ
+02h40
+Bebeu 30
+Coco - sim amarelo
+Xixi - pouco
+06h00
+Bebeu 28
+Coco - n/a
+Xixi -
+22h50
+Bebeu 31
+Fez coco, xixi pouco
+01h10
+Bebeu 33
+Fez coco e xixi
+04h00
+Bebeu
+Coco -
+Xixi -`;
+const d=parseBabyText(diary,{now:now2});
+assert.equal(d.profile.name,'Martim');assert.equal(d.profile.birth,'2026-12-01T10:20');
+assert.deepEqual(d.measures.map(m=>[m.at,m.weight]),[['2026-12-01T10:20',3100]]);
+assert.deepEqual(d.entries.map(e=>[e.at,e.ml,e.poo,e.pee]),[
+ ['2026-12-01T20:15',20,'yes','uncertain'],['2026-12-01T23:30',25,'no','yes'],
+ ['2026-12-02T02:40',30,'yes','little'],['2026-12-02T06:00',28,'unknown','unknown'],
+ ['2026-12-02T22:50',31,'yes','little'],['2026-12-03T01:10',33,'yes','yes']]);
+assert.equal(d.entries[2].color,'amarelo');
+const P2=buildProposals(d,{name:'Outro',birth:'2026-12-05T10:00',sex:'X',gestation:'',feeding:'mixed'},[],[],[],false);
+assert.ok(P2.find(p=>p.key==='name').checked,'empty profile is treated as new');
+assert.equal(P2.filter(p=>p.kind==='entries').length,3);
+console.log('PASS docimport diary: informal birth/name/weight, day rollover, poo/pee phrases');}

@@ -28,3 +28,7 @@ Earlier release notes: V41.md, V42.md, V43.md, HOTFIX_V431.md.
 
 ## 4.3.4 — update confirmation
 - After an in-app update the app confirms the new version. Web-only change (Android updates over the air, no reinstall).
+
+## 4.3.5 — diary import
+- Document import now reads informal feeding diaries: time blocks ("22h15"), "Bebeu N", free-text poo/pee ("Coco - sim", "xixi pouco", "dúvida se fez xixi", "n/a"), day headers ("1 DEZ"), midnight rollover, unlabeled name/birth time/birth weight. Day headers inconsistent with the time sequence are resolved forward and flagged in the review.
+- An empty profile (no records) is updated instead of creating a second profile.
