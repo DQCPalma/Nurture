@@ -1,0 +1,27 @@
+name: Synthetic regression tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Python API tests
+        run: |
+          python test_v2.py
+          python test_v41.py
+          python test_v42.py
+          python test_v43.py
+      - name: JavaScript unit tests
+        run: |
+          node test_merge.cjs
+          node test_intelligence.cjs
+          node test_v4.cjs
+          node test_v42.cjs

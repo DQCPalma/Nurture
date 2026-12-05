@@ -1,0 +1,14 @@
+{
+  "appId": "pt.francisco.babycare",
+  "appName": "Nurture",
+  "webDir": "native-www",
+  "server": {
+    "hostname": "localhost",
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_launcher_foreground"
+    }
+  }
+}

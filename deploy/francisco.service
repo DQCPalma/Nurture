@@ -1,0 +1,25 @@
+[Unit]
+Description=Francisco private family server
+After=network.target
+[Service]
+Type=simple
+User=francisco
+Group=francisco
+WorkingDirectory=/opt/francisco
+EnvironmentFile=/etc/francisco.env
+Environment=FRANCISCO_BIND=127.0.0.1
+Environment=PORT=8765
+Environment=FRANCISCO_SINGLE_FAMILY=1
+StateDirectory=francisco
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 /opt/francisco/server.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/francisco
+[Install]
+WantedBy=multi-user.target

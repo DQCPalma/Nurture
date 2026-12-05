@@ -1,0 +1,1 @@
+import fs from 'node:fs';const p=new URL('./android/app/src/main/AndroidManifest.xml',import.meta.url);let s=fs.readFileSync(p,'utf8');for(const perm of ['android.permission.POST_NOTIFICATIONS','android.permission.SCHEDULE_EXACT_ALARM'])if(!s.includes(perm))s=s.replace('</manifest>',`    <uses-permission android:name="${perm}" />\n</manifest>`);fs.writeFileSync(p,s);

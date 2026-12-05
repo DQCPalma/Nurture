@@ -1,0 +1,7 @@
+const assert=require('node:assert/strict');const {merge,eq,shared,clone}=require('./www/merge.js');
+const base={version:1,active:'baby',theme:'light',babies:[{id:'baby',name:'Demo'}],entries:[{id:'a',ml:30},{id:'b',ml:40}],measures:[],appointments:[],observations:[],sleepTimers:{}};
+let l=clone(base),r=clone(base);l.entries.push({id:'c',ml:35});r.entries.push({id:'d',ml:45});let m=merge(base,l,r);assert.equal(m.conflicts.length,0);assert.equal(m.state.entries.length,4);assert.deepEqual(m.state.entries.map(x=>x.id),['a','b','c','d']);
+l=clone(base);r=clone(base);l.entries[0].ml=31;r.entries[0].ml=32;m=merge(base,l,r);assert.equal(m.conflicts.length,1);assert.equal(merge(base,l,r,{'entries:a':'local'}).state.entries[0].ml,31);assert.equal(merge(base,l,r,{'entries:a':'remote'}).state.entries[0].ml,32);
+l=clone(base);r=clone(base);l.entries.shift();r.entries[1].ml=50;m=merge(base,l,r);assert.equal(m.conflicts.length,0);assert.deepEqual(m.state.entries,[{id:'b',ml:50}]);r.entries[0].ml=55;m=merge(base,l,r);assert.equal(m.conflicts.length,1);assert.equal(merge(base,l,r,{'entries:a':'local'}).state.entries.length,1);
+l=clone(base);r=clone(base);l.theme='dark';r.entries[1].ml=50;m=merge(base,l,r);assert.equal(m.state.theme,'dark');assert.equal(m.state.entries[1].ml,50);assert(eq(shared(l),shared(base)));l.sleepTimers.baby='2026-12-05T00:00';m=merge(base,l,r);assert.equal(m.state.sleepTimers.baby,'2026-12-05T00:00');
+console.log('Merge: PASS — concurrent inserts, concurrent edits, explicit conflict choice, deletion vs edit, independent theme, sleep timers');
