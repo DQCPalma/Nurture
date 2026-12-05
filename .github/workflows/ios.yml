@@ -1,0 +1,26 @@
+name: iOS build (unsigned, compile check)
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate iOS project
+        working-directory: native/mobile
+        run: |
+          npm ci --no-audit --no-fund
+          npm run ios:init
+      - name: Build for iOS Simulator (no signing)
+        working-directory: native/mobile/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -20
