@@ -1,6 +1,6 @@
 # Importar documentos (PDF, Word, texto)
 
-Definições → Dados e segurança → **Importar documentos**. Aceita vários ficheiros de uma vez: `.pdf` (com texto), `.docx`, `.txt`, `.md`, `.csv`, `.html`, `.rtf`. Um backup `.json` válido do Nurture segue o fluxo de restauro já existente.
+Definições → Dados e segurança → **Importar documentos**. Aceita vários ficheiros de uma vez: `.pdf` (com texto ou digitalizado), imagens `.jpg/.png/.webp`, `.docx`, `.txt`, `.md`, `.csv`, `.html`, `.rtf`. Um backup `.json` válido do Nurture segue o fluxo de restauro já existente.
 
 ## Como funciona
 1. **Extração local:** o PDF é lido com pdf.js 3.11.174 e o Word com mammoth 1.8.0, ambos guardados em `www/vendor` (licenças incluídas). Nada é enviado para a internet nem para IA externa.
@@ -16,7 +16,8 @@ Definições → Dados e segurança → **Importar documentos**. Aceita vários 
 - Os documentos não são guardados na aplicação.
 
 ## Limitações
-- Não há OCR: PDFs digitalizados e fotografias não são lidos.
+- OCR: as fotografias (JPG/PNG/WebP) e os PDFs sem texto (até 10 páginas) são lidos com tesseract.js 5.1.1 e o modelo português `best_int`, guardados em `www/vendor/tesseract` (cerca de 9 MB, carregados só quando é preciso). A precisão depende da qualidade da foto; a caligrafia não é fiável. HEIC não é suportado.
+- A política de segurança (CSP) do servidor passou a permitir `'wasm-unsafe-eval'` e `worker-src 'self'`, necessários ao OCR.
 - `.doc`, `.odt` e `.pages`: guardar como `.docx` ou PDF.
 - Reconhece sobretudo português; tabelas complexas em PDF podem perder a associação entre linhas.
 - Testado com documentos sintéticos (`test_docimport.cjs` e um teste de ponta a ponta no Chrome), não com boletins reais.

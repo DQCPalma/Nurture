@@ -98,15 +98,24 @@ if(typeof module!=='undefined'&&module.exports){module.exports={parseBabyText,bu
 /* ---------- Browser ---------- */
 const loaded={};
 function loadScript(src){return loaded[src]||(loaded[src]=new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ko(Error('Falha ao carregar '+src));document.head.appendChild(s)}))}
+
+/* OCR local (tesseract.js 5.1.1 + português, em www/vendor/tesseract). Nada sai do dispositivo. */
+async function ocr(images){
+  await loadScript('vendor/tesseract/tesseract.min.js');
+  const abs=p=>new URL(p,location.href).href;let total=images.length,done=0;
+  const w=await root.Tesseract.createWorker('por',1,{workerPath:abs('vendor/tesseract/worker.min.js'),corePath:abs('vendor/tesseract/core'),langPath:abs('vendor/tesseract/lang'),gzip:false,workerBlobURL:false,cacheMethod:'none',logger:m=>{if(m.status==='recognizing text'&&typeof toast==='function')toast(`A ler texto (OCR) ${done+1}/${total}: ${Math.round(m.progress*100)}%`)}});
+  let out='';try{for(const img of images){const r=await w.recognize(img);out+=r.data.text+'\n';done++}}finally{await w.terminate()}
+  return out;
+}
 async function extractText(file){
   const name=file.name.toLowerCase(),ext=name.split('.').pop();
   if(file.size>25*1024*1024)throw Error('Ficheiro maior que 25 MB.');
   if(['txt','md','csv','tsv','json','xml'].includes(ext)||file.type.startsWith('text/'))return await file.text();
   if(ext==='html'||ext==='htm'){const d=new DOMParser().parseFromString(await file.text(),'text/html');d.querySelectorAll('br,p,div,tr,li,h1,h2,h3').forEach(e=>e.append('\n'));return d.body.textContent}
   if(ext==='rtf')return (await file.text()).replace(/\\par[d]?/g,'\n').replace(/\{\\[^{}]*\}|\\[a-z]+-?\d* ?|[{}]/g,'');
-  if(ext==='pdf'){await loadScript('vendor/pdf.min.js');const lib=root.pdfjsLib;lib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';const pdf=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;let out='';for(let i=1;i<=Math.min(pdf.numPages,60);i++){const c=await(await pdf.getPage(i)).getTextContent();let lastY=null;for(const it of c.items){const y=it.transform?Math.round(it.transform[5]):null;if(lastY!==null&&y!==lastY)out+='\n';else if(out&&!out.endsWith('\n'))out+=' ';out+=it.str;lastY=y}out+='\n'}if(out.replace(/\s/g,'').length<20)throw Error('PDF sem texto (provavelmente digitalizado). OCR ainda não é suportado.');return out}
+  if(ext==='pdf'){await loadScript('vendor/pdf.min.js');const lib=root.pdfjsLib;lib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';const pdf=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;let out='';for(let i=1;i<=Math.min(pdf.numPages,60);i++){const c=await(await pdf.getPage(i)).getTextContent();let lastY=null;for(const it of c.items){const y=it.transform?Math.round(it.transform[5]):null;if(lastY!==null&&y!==lastY)out+='\n';else if(out&&!out.endsWith('\n'))out+=' ';out+=it.str;lastY=y}out+='\n'}if(out.replace(/\s/g,'').length>=20)return out;const pages=[];for(let i=1;i<=Math.min(pdf.numPages,10);i++){const pgx=await pdf.getPage(i),vp=pgx.getViewport({scale:2}),c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;await pgx.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;pages.push(c)}return await ocr(pages)}
   if(ext==='docx'){await loadScript('vendor/mammoth.browser.min.js');const r=await root.mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});return r.value}
-  if(['jpg','jpeg','png','heic','webp'].includes(ext))throw Error('Imagens ainda não são suportadas (sem OCR). Usa PDF com texto ou Word.');
+  if(['heic','heif'].includes(ext))throw Error('Fotos HEIC não são suportadas pelo navegador. Exporta como JPG.');if(['jpg','jpeg','png','webp','bmp','gif'].includes(ext)||file.type.startsWith('image/'))return await ocr([file]);
   if(ext==='doc'||ext==='odt'||ext==='pages')throw Error('Formato .'+ext+' não suportado. Guarda como .docx ou PDF.');
   throw Error('Formato não reconhecido: .'+ext);
 }
