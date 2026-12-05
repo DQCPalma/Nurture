@@ -41,3 +41,5 @@ exports/
 GoogleService-Info.plist
 *.log
 .DS_Store
+demo/dist/
+releases/
