@@ -1,4 +1,4 @@
-name: iOS build (unsigned, compile check)
+name: iOS build (+ TestFlight upload when Apple secrets exist)
 on:
   workflow_dispatch:
   push:
@@ -8,6 +8,8 @@ permissions:
 jobs:
   ios:
     runs-on: macos-15
+    env:
+      HAS_APPLE: ${{ secrets.ASC_KEY_P8 != '' && secrets.APPLE_TEAM_ID != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,9 +20,41 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run ios:init
-      - name: Build for iOS Simulator (no signing)
+      - name: App icon, version, export compliance
         working-directory: native/mobile/ios/App
         run: |
-          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+          V=$(node -p "require('../../package.json').version")
+          ICON=App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          sips -z 1024 1024 ../../../../www/icon-512.png --out "$ICON" >/dev/null
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" App/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Nurture" App/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Nurture" App/Info.plist
+          echo "MARKETING_VERSION=$V" >> $GITHUB_ENV
+      - name: Compile check (no signing)
+        if: env.HAS_APPLE != 'true'
+        working-directory: native/mobile/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build | tail -20
+            CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=$MARKETING_VERSION build | tail -20
+      - name: Archive, sign and upload to TestFlight
+        if: env.HAS_APPLE == 'true'
+        working-directory: native/mobile/ios/App
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey.p8"; printf '%s' "$ASC_KEY_P8" > "$KEY"
+          AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Nurture.xcarchive" DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION=$MARKETING_VERSION CURRENT_PROJECT_VERSION=${{ github.run_number }} $AUTH archive | tail -20
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>upload</string>
+          <key>teamID</key><string>$TEAM</string><key>signingStyle</key><string>automatic</string></dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Nurture.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -exportPath "$RUNNER_TEMP/export" $AUTH | tail -20
+          rm -f "$KEY"

@@ -7,4 +7,9 @@ const p=path.join(out,'index.html');let h=fs.readFileSync(p,'utf8');
 const banner='<div style="position:fixed;bottom:0;left:0;right:0;z-index:9999;background:#b4552d;color:#fff;font:600 12px/1.4 system-ui;text-align:center;padding:4px 8px">DEMO · dados 100% fictícios · não é um dispositivo médico · os dados ficam só neste navegador</div>';
 h=h.replace('<script>','<script src="seed-demo.js"></script><script>').replace('</body>',banner+'</body>')
  .replace("navigator.serviceWorker?.register('./sw.js').catch(()=>{})","/* service worker disabled in demo */");
-fs.writeFileSync(p,h);console.log('Demo built in demo/dist');
+fs.writeFileSync(p,h);
+// Demo uses its own storage key so it never mixes with the real app on the same site.
+for(const f of fs.readdirSync(out).filter(f=>/\.(js|html)$/.test(f))){const fp=path.join(out,f);const t=fs.readFileSync(fp,'utf8');if(t.includes('francisco-care-v1'))fs.writeFileSync(fp,t.split('francisco-care-v1').join('nurture-demo-v1'))}
+// Clean app (no demo data, service worker on) for installing on phones: /app/
+const app=path.join(out,'app');fs.cpSync(path.join(root,'www'),app,{recursive:true});
+console.log('Demo built in demo/dist (+ clean app in demo/dist/app)');
