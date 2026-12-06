@@ -25,10 +25,22 @@ def init():
         CREATE TABLE IF NOT EXISTS native_sessions(token TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,session TEXT NOT NULL REFERENCES native_sessions(token) ON DELETE CASCADE,platform TEXT NOT NULL,push_token TEXT NOT NULL,UNIQUE(platform,push_token));
         CREATE TABLE IF NOT EXISTS push_queue(id TEXT PRIMARY KEY,device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,rev INTEGER NOT NULL,created INTEGER NOT NULL,UNIQUE(device,rev));
+        CREATE TABLE IF NOT EXISTS web_devices(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,session TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE,endpoint TEXT UNIQUE NOT NULL,p256dh TEXT NOT NULL,auth TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS web_push_queue(id TEXT PRIMARY KEY,device TEXT NOT NULL REFERENCES web_devices(id) ON DELETE CASCADE,rev INTEGER NOT NULL,created INTEGER NOT NULL,UNIQUE(device,rev));
         CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,family TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,expires INTEGER NOT NULL);
         ''')
     os.chmod(DB,0o600)
 def token(): return secrets.token_urlsafe(32)
+# Web Push (iPhone/Android home-screen web app). Keys are created by push_worker.py next to the DB, never in the repo.
+VAPID=DB.parent/'webpush-vapid.json'
+PUSH_HOSTS=('.push.apple.com','fcm.googleapis.com','.push.services.mozilla.com','.notify.windows.com')
+def vapid_public():
+    try: return json.loads(VAPID.read_text(encoding='utf-8'))['public']
+    except (OSError,ValueError,KeyError): return ''
+def push_endpoint_ok(ep):
+    if not isinstance(ep,str) or len(ep)>1024: return False
+    u=urlsplit(ep); h=(u.hostname or '').lower()
+    return u.scheme=='https' and not u.username and not u.password and u.port in (None,443) and any(h==x.lstrip('.') or h.endswith(x) for x in PUSH_HOSTS)
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def password(p,s): return hashlib.pbkdf2_hmac('sha256',p.encode(),bytes.fromhex(s),600000).hex()
 def now(): return int(time.time())
@@ -104,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,{'status':'ok','version':'4.3','privateMode':PRIVATE_SINGLE_FAMILY}); return
             if path.startswith('/api/'): self.api(method,path); return
             if method!='GET': raise Error(405,'Método inválido.')
-            name={'/':'index.html','/index.html':'index.html','/cloud.js':'cloud.js','/intelligence.js':'intelligence.js','/v3.js':'v3.js','/extended.js':'extended.js','/knowledge.js':'knowledge.js','/reminders.js':'reminders.js','/v4.js':'v4.js','/native41.js':'native41.js','/vault42.js':'vault42.js','/v42.js':'v42.js','/merge.js':'merge.js','/sw.js':'sw.js','/manifest.webmanifest':'manifest.webmanifest','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/docimport.js':'docimport.js','/version.js':'version.js','/updates.js':'updates.js','/onboarding.js':'onboarding.js','/store.js':'store.js','/vendor/pdf.min.js':'vendor/pdf.min.js','/vendor/pdf.worker.min.js':'vendor/pdf.worker.min.js','/vendor/mammoth.browser.min.js':'vendor/mammoth.browser.min.js','/vendor/tesseract/tesseract.min.js':'vendor/tesseract/tesseract.min.js','/vendor/tesseract/worker.min.js':'vendor/tesseract/worker.min.js','/vendor/tesseract/core/tesseract-core-lstm.wasm.js':'vendor/tesseract/core/tesseract-core-lstm.wasm.js','/vendor/tesseract/core/tesseract-core-simd-lstm.wasm.js':'vendor/tesseract/core/tesseract-core-simd-lstm.wasm.js','/vendor/tesseract/lang/por.traineddata':'vendor/tesseract/lang/por.traineddata'}.get(path)
+            name={'/':'index.html','/index.html':'index.html','/cloud.js':'cloud.js','/intelligence.js':'intelligence.js','/v3.js':'v3.js','/extended.js':'extended.js','/knowledge.js':'knowledge.js','/reminders.js':'reminders.js','/v4.js':'v4.js','/native41.js':'native41.js','/vault42.js':'vault42.js','/v42.js':'v42.js','/merge.js':'merge.js','/sw.js':'sw.js','/manifest.webmanifest':'manifest.webmanifest','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png','/docimport.js':'docimport.js','/version.js':'version.js','/updates.js':'updates.js','/onboarding.js':'onboarding.js','/webpush.js':'webpush.js','/store.js':'store.js','/vendor/pdf.min.js':'vendor/pdf.min.js','/vendor/pdf.worker.min.js':'vendor/pdf.worker.min.js','/vendor/mammoth.browser.min.js':'vendor/mammoth.browser.min.js','/vendor/tesseract/tesseract.min.js':'vendor/tesseract/tesseract.min.js','/vendor/tesseract/worker.min.js':'vendor/tesseract/worker.min.js','/vendor/tesseract/core/tesseract-core-lstm.wasm.js':'vendor/tesseract/core/tesseract-core-lstm.wasm.js','/vendor/tesseract/core/tesseract-core-simd-lstm.wasm.js':'vendor/tesseract/core/tesseract-core-simd-lstm.wasm.js','/vendor/tesseract/lang/por.traineddata':'vendor/tesseract/lang/por.traineddata'}.get(path)
             if not name: raise Error(404,'Página não encontrada.')
             mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json','.traineddata':'application/octet-stream'}[Path(name).suffix]; raw=(ROOT/'www'/name).read_bytes(); self.send_response(200); self.send_header('Content-Type',mime); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control','no-cache'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
             if SECURE: self.send_header('Strict-Transport-Security','max-age=31536000')
@@ -158,6 +170,18 @@ class Handler(BaseHTTPRequestHandler):
                 if hmac.compare_digest(match,current): raise Error(400,'Usa Terminar sessão para a sessão atual.')
                 c.execute(f'DELETE FROM {table} WHERE token=? AND user_id=?',(match,u['id'])); c.commit(); self.reply(200,{'ok':True}); return
             if p=='/api/state' and m=='GET': self.reply(200,{'rev':family['rev'],'state':json.loads(family['snapshot']) if family['snapshot'] else None,'updated':family['updated']}); return
+            if p=='/api/webpush/key' and m=='GET':
+                k=vapid_public()
+                if not k: raise Error(404,'Notificações web ainda não configuradas no servidor.')
+                self.reply(200,{'key':k}); return
+            if p in ('/api/webpush/register','/api/webpush/remove') and m=='POST':
+                if self.native(): raise Error(403,'Apenas na app web.')
+                sess=digest(SimpleCookie(self.headers.get('Cookie',''))['fc_session'].value)
+                if p.endswith('remove'):
+                    c.execute('DELETE FROM web_devices WHERE session=?',(sess,)); c.commit(); self.reply(200,{'ok':True}); return
+                ep=d.get('endpoint'); k=d.get('keys') if isinstance(d.get('keys'),dict) else {}
+                if not push_endpoint_ok(ep) or not all(isinstance(k.get(x),str) and re.fullmatch(r'[A-Za-z0-9_\-=]{16,200}',k.get(x)) for x in ('p256dh','auth')): raise Error(400,'Subscrição inválida.')
+                c.execute('DELETE FROM web_devices WHERE endpoint=? OR session=?',(ep,sess)); c.execute('INSERT INTO web_devices VALUES(?,?,?,?,?,?)',(uid(),u['id'],sess,ep,k['p256dh'],k['auth'])); c.commit(); self.reply(200,{'ok':True}); return
             if p=='/api/devices/register' and m=='POST':
                 if not self.native(): raise Error(403,'Apenas sessão nativa.')
                 platform=d.get('platform'); pt=d.get('token')
@@ -178,6 +202,8 @@ class Handler(BaseHTTPRequestHandler):
                 if feed_snapshot(json.loads(family['snapshot']) if family['snapshot'] else None)!=feed_snapshot(d['state']):
                     for dev in c.execute('SELECT d.id FROM devices d JOIN users u ON u.id=d.user_id JOIN native_sessions ns ON ns.token=d.session WHERE u.family=? AND u.id<>? AND ns.expires>?',(f,u['id'],t)).fetchall():
                         c.execute('DELETE FROM push_queue WHERE device=?',(dev['id'],)); c.execute('INSERT INTO push_queue VALUES(?,?,?,?)',(uid(),dev['id'],r,t))
+                    for dev in c.execute('SELECT d.id FROM web_devices d JOIN users u ON u.id=d.user_id JOIN sessions s ON s.token=d.session WHERE u.family=? AND u.id<>? AND s.expires>?',(f,u['id'],t)).fetchall():
+                        c.execute('DELETE FROM web_push_queue WHERE device=?',(dev['id'],)); c.execute('INSERT INTO web_push_queue VALUES(?,?,?,?)',(uid(),dev['id'],r,t))
                 c.commit(); self.reply(200,{'rev':r,'updated':t}); return
             if p=='/api/members' and m=='GET': self.reply(200,{'members':[dict(x) for x in c.execute('SELECT id,name,role,email FROM users WHERE family=? ORDER BY role DESC,name',(f,))]}); return
             if p=='/api/logout' and m=='POST':

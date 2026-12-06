@@ -19,6 +19,10 @@ jobs:
           python test_v41.py
           python test_v42.py
           python test_v43.py
+      - name: Web Push tests
+        run: |
+          pip install -q 'pywebpush>=2,<3'
+          python test_webpush.py
       - name: JavaScript unit tests
         run: |
           node test_merge.cjs
