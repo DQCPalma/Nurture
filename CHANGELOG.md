@@ -35,3 +35,11 @@ Earlier release notes: V41.md, V42.md, V43.md, HOTFIX_V431.md.
 
 ## 4.3.6 — join merges instead of replacing
 - Signing in / joining a family from a device that already has records now merges them into the family (baby matched by name or birth day, duplicates by baby+type+time skipped, empty default profile dropped) instead of replacing local history. `FCMerge.adopt`, tested in test_merge.cjs and end-to-end with two synthetic caregivers.
+
+## 4.3.7 — Google Play store edition (local-only)
+- New store build (`scripts/build-store-android.sh`, app ID `io.github.dqcpalma.nurture`): local-only, no family server, no push, no in-app updater, no exact-alarm permission; AAB for Play App Signing. Tested on the Android 15 emulator; not yet submitted to Google Play.
+- First-run onboarding (all builds): baby profile + mandatory "not a medical device / keep an independent alarm" acknowledgement.
+- Adaptive vector launcher icon and notification icon (Android 8+).
+- Privacy policy (PT/EN) on GitHub Pages at `/privacy/`; store listing texts and graphics in `store/`; guide in docs/STORE_RELEASE.md.
+- Private Android app: capgo updater telemetry explicitly disabled (`statsUrl/updateUrl/channelUrl` empty) — needs the 4.3.7 APK (min-native 4.3.7).
+- Fixed "1 meses"/"1 dias" age wording.

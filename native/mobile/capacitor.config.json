@@ -8,12 +8,16 @@
   },
   "plugins": {
     "LocalNotifications": {
-      "smallIcon": "ic_launcher_foreground"
+      "smallIcon": "nurture_icon_fg",
+      "iconColor": "#426D56"
     },
     "CapacitorUpdater": {
       "autoUpdate": false,
       "resetWhenUpdate": true,
-      "appReadyTimeout": 15000
+      "appReadyTimeout": 15000,
+      "statsUrl": "",
+      "updateUrl": "",
+      "channelUrl": ""
     }
   }
 }

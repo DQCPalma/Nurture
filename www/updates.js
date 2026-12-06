@@ -49,6 +49,7 @@ function box(){
   else if(st.state!=='busy')act=b('Procurar atualizações','checkUpdates()');
   return `<p class="note">Versão instalada: <b>${esc2(platform()==='windows'&&st.cur||current())}</b> · ${({windows:'Windows',android:'Android',web:'Web'})[platform()]}. As atualizações não apagam os teus registos; ainda assim, faz um backup antes.</p>${st.msg?`<p class="tiny" style="margin:10px 0">${esc2(st.msg)}</p>`:''}<div class="row" style="gap:10px;flex-wrap:wrap">${act}</div>`;
 }
+if(root.NURTURE_STORE){Object.assign(root,{checkUpdates:()=>{},installUpdate:()=>{}});return} // versão da loja: atualiza pela Google Play
 // Acrescenta o cartão "Atualizações" às Definições
 if(typeof root.settings==='function'){const orig=root.settings;root.settings=function(){return orig.apply(this,arguments)+`<section class="card" style="margin-top:18px"><div class="cardhead"><h2>Atualizações</h2></div><div id="updBox">${box()}</div></section>`}}
 Object.assign(root,{checkUpdates,installUpdate});

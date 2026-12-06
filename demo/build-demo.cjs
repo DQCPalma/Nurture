@@ -12,4 +12,5 @@ fs.writeFileSync(p,h);
 for(const f of fs.readdirSync(out).filter(f=>/\.(js|html)$/.test(f))){const fp=path.join(out,f);const t=fs.readFileSync(fp,'utf8');if(t.includes('francisco-care-v1'))fs.writeFileSync(fp,t.split('francisco-care-v1').join('nurture-demo-v1'))}
 // Clean app (no demo data, service worker on) for installing on phones: /app/
 const app=path.join(out,'app');fs.cpSync(path.join(root,'www'),app,{recursive:true});
+fs.cpSync(path.join(__dirname,'privacy'),path.join(out,'privacy'),{recursive:true});
 console.log('Demo built in demo/dist (+ clean app in demo/dist/app)');
