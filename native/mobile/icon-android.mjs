@@ -24,3 +24,9 @@ const adaptive=`<?xml version="1.0" encoding="utf-8"?>
 `;
 w('mipmap-anydpi-v26/ic_launcher.xml',adaptive);w('mipmap-anydpi-v26/ic_launcher_round.xml',adaptive);
 console.log('Android icon: adaptive vector written');
+// Ícone e cor por omissão das notificações Firebase (Family Push).
+{const m=new URL('./android/app/src/main/AndroidManifest.xml',import.meta.url);let s=fs.readFileSync(m,'utf8');
+ if(!s.includes('default_notification_icon'))s=s.replace('<application','<application').replace(/(<application[^>]*>)/,`$1
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/nurture_icon_fg" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/nurture_icon_bg" />`);
+ fs.writeFileSync(m,s)}

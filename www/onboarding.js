@@ -11,7 +11,7 @@ function done(){try{localStorage.setItem(KEY,String(Date.now()))}catch(e){}}
 function show(){
   const now=localDT(new Date());
   modal('Bem-vindo ao Nurture','O diário do teu bebé: tomas, fraldas, sono, crescimento e consultas.',`<form onsubmit="finishOnboarding(event)">
-  <p class="note">Os dados ficam guardados apenas neste dispositivo. Faz cópias de segurança em Definições.<br><br>
+  <p class="note">${root.NURTURE_STORE?'Os dados ficam guardados apenas neste dispositivo.':'Os dados ficam neste dispositivo e, se ligares a família, no teu servidor privado.'} Faz cópias de segurança em Definições.<br><br>
   O Nurture é um diário de registo e informação geral. <b>Não é um dispositivo médico</b>, não faz diagnósticos e não substitui o pediatra nem o plano da equipa de saúde. Em caso de urgência liga <b>112</b>; para aconselhamento, SNS 24: <b>808 24 24 24</b>.</p>
   <div class="formgrid" style="margin-top:14px">
     <div class="field"><label for="ob_name">Nome do bebé</label><input id="ob_name" name="name" required maxlength="100" autocomplete="off"></div>

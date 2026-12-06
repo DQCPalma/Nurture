@@ -44,3 +44,8 @@ GoogleService-Info.plist
 demo/dist/
 releases/
 build/
+
+# Family Push credentials (never commit)
+google-services.json
+*service-account*.json
+webpush-vapid.json

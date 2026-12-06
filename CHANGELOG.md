@@ -43,3 +43,11 @@ Earlier release notes: V41.md, V42.md, V43.md, HOTFIX_V431.md.
 - Privacy policy (PT/EN) on GitHub Pages at `/privacy/`; store listing texts and graphics in `store/`; guide in docs/STORE_RELEASE.md.
 - Private Android app: capgo updater telemetry explicitly disabled (`statsUrl/updateUrl/channelUrl` empty) — needs the 4.3.7 APK (min-native 4.3.7).
 - Fixed "1 meses"/"1 dias" age wording.
+
+## 4.3.8 — Family Push working
+- Android (private app): Firebase Cloud Messaging configured (project credentials kept outside the repo); FCM delivery verified on the Android 15 emulator. Push re-enabled automatically on launch.
+- iPhone / home-screen web app: new Web Push channel (VAPID, RFC 8291), generic text only; real delivery verified to a test Chrome via Google's push service. Needs iOS 16.4+ with Nurture on the home screen.
+- Server: additive tables `web_devices`/`web_push_queue`; `/api/webpush/*` restricted to known push services. Push worker runs as scheduled task `NurturePushWorker`.
+- Windows: family session now kept by default (DPAPI, opt-out available) so updates/restarts no longer log out; background sync every minute from the tray with a desktop notification for new family records.
+- Android: session survives closing the app (app-private storage).
+- See docs/FAMILY_PUSH.md. Push is not an alarm; keep an independent alarm.
