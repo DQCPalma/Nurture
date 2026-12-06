@@ -43,3 +43,4 @@ GoogleService-Info.plist
 .DS_Store
 demo/dist/
 releases/
+build/

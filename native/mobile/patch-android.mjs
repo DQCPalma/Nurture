@@ -1,11 +1,12 @@
-import fs from 'node:fs';const p=new URL('./android/app/src/main/AndroidManifest.xml',import.meta.url);let s=fs.readFileSync(p,'utf8');for(const perm of ['android.permission.POST_NOTIFICATIONS','android.permission.SCHEDULE_EXACT_ALARM'])if(!s.includes(perm))s=s.replace('</manifest>',`    <uses-permission android:name="${perm}" />\n</manifest>`);fs.writeFileSync(p,s);
+import fs from 'node:fs';const p=new URL('./android/app/src/main/AndroidManifest.xml',import.meta.url);let s=fs.readFileSync(p,'utf8');for(const perm of ['android.permission.POST_NOTIFICATIONS',...(process.env.NURTURE_STORE?[]:['android.permission.SCHEDULE_EXACT_ALARM'])])if(!s.includes(perm))s=s.replace('</manifest>',`    <uses-permission android:name="${perm}" />\n</manifest>`);if(process.env.NURTURE_STORE){if(!s.includes('xmlns:tools'))s=s.replace('<manifest ','<manifest xmlns:tools="http://schemas.android.com/tools" ');if(!s.includes('SCHEDULE_EXACT_ALARM" tools:node'))s=s.replace('</manifest>',['SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM'].map(x=>`    <uses-permission android:name="android.permission.${x}" tools:node="remove" />`).join(String.fromCharCode(10))+String.fromCharCode(10)+'</manifest>')}fs.writeFileSync(p,s);
 
 // Keep Android version in sync with package.json (e.g. 4.3.2 -> versionCode 40302).
 const pkg=JSON.parse(fs.readFileSync(new URL('./package.json',import.meta.url),'utf8'));const [ma,mi,pa]=pkg.version.split('.').map(Number);const g=new URL('./android/app/build.gradle',import.meta.url);let gs=fs.readFileSync(g,'utf8');gs=gs.replace(/versionCode \d+/,`versionCode ${ma*10000+mi*100+pa}`).replace(/versionName "[^"]*"/,`versionName "${pkg.version}"`);fs.writeFileSync(g,gs);
 
 // Immersive full screen: hide status + navigation bars; swipe from the edge shows them temporarily.
-const act=new URL('./android/app/src/main/java/pt/francisco/babycare/MainActivity.java',import.meta.url);
-fs.writeFileSync(act,`package pt.francisco.babycare;
+const appId=JSON.parse(fs.readFileSync(new URL('./capacitor.config.json',import.meta.url),'utf8')).appId;
+const act=new URL('./android/app/src/main/java/'+appId.split('.').join('/')+'/MainActivity.java',import.meta.url);
+fs.writeFileSync(act,`package ${appId};
 
 import android.os.Bundle;
 import androidx.core.view.WindowCompat;
@@ -38,3 +39,4 @@ public class MainActivity extends BridgeActivity {
 import os from 'node:os';import path from 'node:path';
 const props=path.join(os.homedir(),'.nurture-signing','keystore.properties');
 if(fs.existsSync(props)){let gs2=fs.readFileSync(g,'utf8');if(!gs2.includes('nurtureRelease')){gs2=gs2.replace(/android\s*\{/,`android {\n    signingConfigs {\n        nurtureRelease {\n            def p = new Properties(); file('${props.split(path.sep).join('/')}').withInputStream { p.load(it) }\n            storeFile file(p.storeFile); storePassword p.storePassword; keyAlias p.keyAlias; keyPassword p.keyPassword\n        }\n    }`).replace(/buildTypes\s*\{\s*release\s*\{/,m=>m+'\n            signingConfig signingConfigs.nurtureRelease');fs.writeFileSync(g,gs2)}}
+await import('./icon-android.mjs');
