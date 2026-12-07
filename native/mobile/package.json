@@ -1,6 +1,6 @@
 {
   "name": "nurture-babycare-mobile",
-  "version": "4.3.8",
+  "version": "4.3.9",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,11 +13,13 @@
     "ios:open": "cap open ios"
   },
   "dependencies": {
-    "@capacitor/core": "^8.0.0",
     "@capacitor/android": "^8.0.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/filesystem": "^8.1.6",
     "@capacitor/ios": "^8.0.0",
     "@capacitor/local-notifications": "^8.0.0",
     "@capacitor/push-notifications": "^8.0.0",
+    "@capacitor/share": "^8.0.3",
     "@capgo/capacitor-updater": "8.54.2"
   },
   "devDependencies": {
