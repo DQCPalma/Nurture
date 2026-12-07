@@ -51,3 +51,21 @@ Earlier release notes: V41.md, V42.md, V43.md, HOTFIX_V431.md.
 - Windows: family session now kept by default (DPAPI, opt-out available) so updates/restarts no longer log out; background sync every minute from the tray with a desktop notification for new family records.
 - Android: session survives closing the app (app-private storage).
 - See docs/FAMILY_PUSH.md. Push is not an alarm; keep an independent alarm.
+
+## 4.3.9 — Premium PDF report and CSV export
+- New "Relatórios e exportação" (Definições → Exportar CSV / Relatório, Saúde → Gerar relatório):
+  - period choice: 7/14/30 days, 3 months, all, or custom.
+  - **PDF report** generated on the device with jsPDF 3.0.1 and Inter (OFL), styled like the app. It includes:
+    - cover and profile;
+    - 8 KPI tiles;
+    - feeding, diaper and sleep charts and a 24 h feeding pattern;
+    - growth chart with WHO 2006 z-curves (only when sex and term gestation are recorded) and a percentile table;
+    - daily summary, appointments, health records, the clinical plan transcribed verbatim, observations and the paginated detailed history;
+    - page numbers and the disclaimer.
+  - **CSV**: 4 datasets (records, daily summary, growth with WHO percentiles, appointments) for Excel PT: `;` separator, decimal comma, UTF-8 BOM, protected against formula injection.
+- Native saving:
+  - Windows: "Save as" dialog; the PDF opens after saving.
+  - Android: Android share sheet (Print, Drive, e-mail, WhatsApp) via @capacitor/filesystem and @capacitor/share; needs the 4.3.9 APK.
+  - iPhone and browsers: system share or download.
+- Previously "Relatório" used window.print and CSV used `<a download>`, which do not work in the Android app or the iPhone web app.
+- Tests: test_report.cjs (data, KPIs, CSV, WHO percentiles, full PDF render with embedded font).

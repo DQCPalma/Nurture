@@ -1,1 +1,1 @@
-window.NURTURE_VERSION='4.3.8';
+window.NURTURE_VERSION='4.3.9';
