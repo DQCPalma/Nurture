@@ -69,3 +69,7 @@ Earlier release notes: V41.md, V42.md, V43.md, HOTFIX_V431.md.
   - iPhone and browsers: system share or download.
 - Previously "Relatório" used window.print and CSV used `<a download>`, which do not work in the Android app or the iPhone web app.
 - Tests: test_report.cjs (data, KPIs, CSV, WHO percentiles, full PDF render with embedded font).
+
+## Unreleased — family server reliability
+- `Instalar_Privado_V43.ps1 -AutoStart` now starts the server with no console window (`wscript` + `hidden.vbs` + `server.cmd`, log `server.log` next to the database). Previously, closing the visible console stopped the server, and the apps stayed on old data with "Offline".
+- 5-minute watchdog trigger (`MultipleInstances IgnoreNew`): restarts the server only if it has stopped.
