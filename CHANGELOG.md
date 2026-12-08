@@ -70,6 +70,9 @@ Earlier release notes: V41.md, V42.md, V43.md, HOTFIX_V431.md.
 - Previously "Relatório" used window.print and CSV used `<a download>`, which do not work in the Android app or the iPhone web app.
 - Tests: test_report.cjs (data, KPIs, CSV, WHO percentiles, full PDF render with embedded font).
 
+## 4.3.11 — Today follows synced days
+- After a sync brought newer days from another caregiver, "Hoje", the cards and the 7-day chart stayed on the day that was latest when the app opened. They now move to the newest day, unless you were deliberately viewing an older one.
+
 ## 4.3.10 — Windows sign-in again and family server reliability
 - Windows: an expired family session showed "Offline" and "Sincronizar" did nothing. Errors thrown across Electron's contextBridge lose `status`, so the 401 was read as a network failure and the "Reentrar" button never appeared. `FCTransport.call` now returns the raw result and the app builds the error itself, so it shows "Sessão expirada" and "Reentrar".
 - `Instalar_Privado_V43.ps1 -AutoStart` now starts the server with no console window (`wscript` + `hidden.vbs` + `server.cmd`, log `server.log` next to the database). Previously, closing the visible console stopped the server, and the apps stayed on old data with "Offline".
