@@ -1,0 +1,139 @@
+/* Nurture V4.4 — Domain schema, categories, timestamp validation and sync op helpers.
+ * Pure deterministic logic; zero network or UI dependencies.
+ */
+(function (root) {
+  'use strict';
+
+  const LEGACY_STORAGE_KEY = 'francisco-care-v1';
+  const LEGACY_FAMILY_KEY = 'francisco.family.v2';
+  const ENCRYPTED_FORMAT = 'francisco-encrypted';
+  const KNOWN_ENTRY_TYPES = ['feed', 'diaper', 'sleep', 'health', 'food', 'memory'];
+  const SAFE_ID_RE = /^[a-zA-Z0-9._:-]{1,120}$/;
+  const ISO_TZ_RE = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+  const NAIVE_LOCAL_DT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/;
+  const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+  function deepClone(value) {
+    if (value === undefined) return undefined;
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function isValidLegacyId(id) {
+    return typeof id === 'string' && SAFE_ID_RE.test(id);
+  }
+
+  function normalizeBabyName(name) {
+    return String(name || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+  }
+
+  /**
+   * Inspects a timestamp string without altering the raw value.
+   * Flags missing timezone information, date-only values, or unparseable timestamps.
+   */
+  function analyzeTimestamp(raw, fallbackTimezone) {
+    if (raw === null || raw === undefined || String(raw).trim() === '') {
+      return {
+        raw: '',
+        iso: null,
+        timezone: null,
+        missingTimezone: true,
+        ambiguous: true,
+        invalid: true,
+        reason: 'missing_timestamp',
+      };
+    }
+
+    const text = String(raw).trim();
+    const hasExplicitTz = ISO_TZ_RE.test(text);
+    const isNaiveLocal = NAIVE_LOCAL_DT_RE.test(text);
+    const isDateOnly = DATE_ONLY_RE.test(text);
+
+    const parsed = new Date(text);
+    if (Number.isNaN(parsed.getTime())) {
+      return {
+        raw: text,
+        iso: null,
+        timezone: null,
+        missingTimezone: true,
+        ambiguous: true,
+        invalid: true,
+        reason: 'invalid_timestamp',
+      };
+    }
+
+    if (hasExplicitTz) {
+      const tzMatch = text.match(ISO_TZ_RE);
+      return {
+        raw: text,
+        iso: parsed.toISOString(),
+        timezone: tzMatch ? tzMatch[0].toUpperCase() : 'UTC',
+        missingTimezone: false,
+        ambiguous: false,
+        invalid: false,
+        reason: null,
+      };
+    }
+
+    if (isNaiveLocal || isDateOnly) {
+      return {
+        raw: text,
+        iso: null, // Do not invent a UTC instant when timezone is missing
+        timezone: fallbackTimezone || null,
+        missingTimezone: true,
+        ambiguous: true,
+        invalid: false,
+        reason: isDateOnly ? 'date_only_missing_time_and_tz' : 'naive_local_missing_timezone',
+      };
+    }
+
+    return {
+      raw: text,
+      iso: null,
+      timezone: fallbackTimezone || null,
+      missingTimezone: true,
+      ambiguous: true,
+      invalid: false,
+      reason: 'non_iso_ambiguous_timestamp',
+    };
+  }
+
+  function buildIdempotencyKey(collection, recordId, revisionTag) {
+    return ['v44', collection, String(recordId || 'unknown'), String(revisionTag || '1')].join(':');
+  }
+
+  function createSyncOp({ collection, recordId, action, payload, revision, deletedAt, idempotencyKey }) {
+    return {
+      collection,
+      recordId,
+      action: action === 'delete' ? 'delete' : 'upsert',
+      revision: typeof revision === 'number' ? revision : 0,
+      deletedAt: action === 'delete' ? (deletedAt || new Date().toISOString()) : null,
+      idempotencyKey: idempotencyKey || buildIdempotencyKey(collection, recordId, revision || Date.now()),
+      payload: payload ? deepClone(payload) : null,
+    };
+  }
+
+  const api = {
+    LEGACY_STORAGE_KEY,
+    LEGACY_FAMILY_KEY,
+    ENCRYPTED_FORMAT,
+    KNOWN_ENTRY_TYPES,
+    deepClone,
+    isValidLegacyId,
+    normalizeBabyName,
+    analyzeTimestamp,
+    buildIdempotencyKey,
+    createSyncOp,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  } else {
+    root.NurtureV44 = root.NurtureV44 || {};
+    root.NurtureV44.Domain = api;
+  }
+})(typeof window === 'undefined' ? globalThis : window);
