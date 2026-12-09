@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="pt-PT" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nurture V4.4 — Foundation &amp; Migration Interactive Demo</title>
+  <style>
+    :root {
+      --bg: #f8f5f0;
+      --surface: #ffffff;
+      --surface-2: #f1ebe2;
+      --text: #1f2421;
+      --muted: #5d645f;
+      --border: #e3d9cc;
+      --accent: #b4552d;
+      --accent-soft: #f7e6de;
+      --ok: #256d49;
+      --ok-soft: #e4f3ea;
+      --warn: #9a5b13;
+      --warn-soft: #fdf1df;
+      --err: #a12c2c;
+      --err-soft: #fbe6e6;
+      --sim: #3b5998;
+      --sim-soft: #e8eef9;
+      --radius: 16px;
+      --shadow: 0 8px 24px rgba(31, 36, 33, 0.06);
+    }
+    [data-theme="dark"] {
+      --bg: #0f1419;
+      --surface: #171f27;
+      --surface-2: #1f2a35;
+      --text: #e9eff5;
+      --muted: #9aa9b8;
+      --border: #2a3744;
+      --accent: #e07b4f;
+      --accent-soft: #33221a;
+      --ok: #59c98d;
+      --ok-soft: #173024;
+      --warn: #f0b35a;
+      --warn-soft: #332714;
+      --err: #f07878;
+      --err-soft: #351b1b;
+      --sim: #83a9f5;
+      --sim-soft: #1a2740;
+      --shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 48px;
+    }
+    .banner {
+      background: var(--accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      text-align: center;
+      padding: 6px 12px;
+    }
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 20px 16px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .card-full { grid-column: 1 / -1; }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .card-head h2 { margin: 0; font-size: 16px; }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 3px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+    .badge.real { background: var(--ok-soft); color: var(--ok); }
+    .badge.sim { background: var(--sim-soft); color: var(--sim); }
+    .badge.warn { background: var(--warn-soft); color: var(--warn); }
+    .badge.err { background: var(--err-soft); color: var(--err); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 10px;
+      font: 600 13px/1.2 inherit;
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    input[type="text"], input[type="email"], input[type="password"] {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 10px;
+      font: 14px/1.3 inherit;
+      width: 100%;
+    }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: 10px;
+      margin: 12px 0;
+    }
+    .kpi {
+      background: var(--surface-2);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .kpi .val { font-size: 22px; font-weight: 700; }
+    .kpi .lbl { font-size: 12px; color: var(--muted); }
+    .warn-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+    .warn-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      font-size: 13px;
+    }
+    .warn-item.warning { border-left: 4px solid var(--warn); }
+    .warn-item.error { border-left: 4px solid var(--err); }
+    .warn-item.info { border-left: 4px solid var(--sim); }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-2);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+    .dot.ok { background: var(--ok); }
+    .dot.sim { background: var(--sim); }
+    .muted { color: var(--muted); font-size: 13px; }
+    pre {
+      background: var(--surface-2);
+      padding: 10px;
+      border-radius: 10px;
+      overflow: auto;
+      font-size: 12px;
+      max-height: 220px;
+    }
+    .consent-box {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--warn-soft);
+      border-radius: 10px;
+      font-size: 13px;
+      margin: 10px 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    DEMO V4.4 FOUNDATION · 100% SYNTHETIC DATA · ZERO NETWORK CALLS · NOT A MEDICAL DEVICE · KEEP AN INDEPENDENT ALARM
+  </div>
+
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Nurture V4.4 — Foundation Demo</h1>
+        <p class="sub">Zero-Setup Cloud Onboarding (Simulated) &amp; Safe Legacy Migration Engine (Functional Local)</p>
+      </div>
+      <div class="row">
+        <button id="themeBtn" type="button">Alternar tema (Nurture Light / Orbit Dark)</button>
+        <a href="../index.html" style="text-decoration:none"><button type="button">Abrir Nurture V4.3 Demo</button></a>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- 1. Zero-Setup Family Onboarding (Simulated Cloud) -->
+      <section class="card">
+        <div class="card-head">
+          <h2>1. Zero-Setup Family Onboarding</h2>
+          <span class="badge sim">Simulated Cloud</span>
+        </div>
+        <p class="muted">
+          Demonstra o fluxo sem servidor próprio nem VPN: email mágico + criar ou juntar-se a uma família com código.
+          <strong>Sem chamadas de rede nesta fase.</strong>
+        </p>
+        <div class="field">
+          <label for="emailInput">Email do cuidador (fictício)</label>
+          <input id="emailInput" type="email" value="parent.demo@example.test" />
+        </div>
+        <div class="field">
+          <label for="familyInput">Nome da família</label>
+          <input id="familyInput" type="text" value="Família Demo" />
+        </div>
+        <div class="row">
+          <button id="btnStartFamily" class="primary" type="button">Entrar &amp; Criar Família</button>
+          <button id="btnJoinFamily" type="button">Entrar com Código (DEMO-44)</button>
+          <button id="btnSignOut" type="button">Terminar sessão</button>
+        </div>
+        <p id="authSummary" class="muted" style="margin-top:10px">Estado: sem sessão cloud simulada (modo local-first).</p>
+      </section>
+
+      <!-- 2. Proposed Cloud Connection Status & Incremental Sync -->
+      <section class="card">
+        <div class="card-head">
+          <h2>2. Cloud Connection &amp; Incremental Sync</h2>
+          <span class="badge real">Local Engine</span>
+          <span class="badge sim">Simulated Transport</span>
+        </div>
+        <div class="row" style="margin-bottom:10px">
+          <span class="status-pill"><span id="syncDot" class="dot"></span><span id="syncStatusText">local-only</span></span>
+          <span class="muted" id="syncRevText">Revisão: 0</span>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="val" id="kpiOutbox">0</div><div class="lbl">Outbox pendente</div></div>
+          <div class="kpi"><div class="val" id="kpiActive">0</div><div class="lbl">Registos ativos</div></div>
+          <div class="kpi"><div class="val" id="kpiTombs">0</div><div class="lbl">Tombstones</div></div>
+        </div>
+        <div class="row">
+          <button id="btnQueueFeed" type="button">+ Enfileirar toma (idempotente)</button>
+          <button id="btnQueueTomb" type="button">+ Simular tombstone (delete)</button>
+          <button id="btnFlushSync" class="primary" type="button">Sincronizar (Simulado)</button>
+        </div>
+        <p id="syncLog" class="muted" style="margin-top:10px">Nenhuma operação na fila.</p>
+      </section>
+
+      <!-- 3. Read-Only Legacy Migration Preview (Functional) -->
+      <section class="card card-full">
+        <div class="card-head">
+          <h2>3. Safe Legacy Migration Preview (Read-Only)</h2>
+          <span class="badge real">Functional Local Engine</span>
+        </div>
+        <p class="muted">
+          Executa o módulo real <code>src/v44/migration/legacyMigration.js</code> sobre um backup legado sintético
+          (JSON ou encriptado <code>FCVault</code> AES-256-GCM). Nunca altera os dados originais, nunca funde bebés
+          pelo nome, nunca descarta registos com a mesma hora e sinaliza fusos horários em falta e IDs inválidos/duplicados.
+        </p>
+
+        <div class="row" style="margin-bottom:12px">
+          <button id="btnRunPlain" class="primary" type="button">Analisar Backup Sintético (JSON)</button>
+          <button id="btnRunEncrypted" type="button">Testar Backup Encriptado (FCVault AES-256-GCM)</button>
+          <span id="formatBadge" class="badge real" style="display:none"></span>
+        </div>
+
+        <div class="kpi-grid" id="migrationKpis">
+          <div class="kpi"><div class="val" id="cBabies">—</div><div class="lbl">Perfis bebé</div></div>
+          <div class="kpi"><div class="val" id="cEntries">—</div><div class="lbl">Registos (entries)</div></div>
+          <div class="kpi"><div class="val" id="cMeasures">—</div><div class="lbl">Medições</div></div>
+          <div class="kpi"><div class="val" id="cAppts">—</div><div class="lbl">Consultas</div></div>
+          <div class="kpi"><div class="val" id="cObs">—</div><div class="lbl">Observações</div></div>
+          <div class="kpi"><div class="val" id="cWarn">—</div><div class="lbl">Avisos validação</div></div>
+        </div>
+
+        <p id="categoryBreakdown" class="muted"></p>
+
+        <h3 style="font-size:14px;margin:14px 0 6px">Avisos de validação (leitura apenas)</h3>
+        <ul id="warningList" class="warn-list"></ul>
+
+        <div class="consent-box">
+          <input id="authorizeCheck" type="checkbox" />
+          <label for="authorizeCheck">
+            <strong>Autorização explícita:</strong> Confirmo que revi os avisos acima e autorizo o envio simulado
+            para a cloud V4.4 (os dados originais locais permanecem intactos).
+          </label>
+        </div>
+        <div class="row">
+          <button id="btnAuthorizedUpload" class="primary" type="button">Executar Migração (Simulada)</button>
+          <span id="uploadResult" class="muted">Upload bloqueado até autorização explícita.</span>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Real functional modules from Nurture -->
+  <script src="./vault42.js"></script>
+  <script src="./v44/domain/schema.js"></script>
+  <script src="./v44/migration/legacyMigration.js"></script>
+  <script src="./v44/persistence/localAdapter.js"></script>
+  <script src="./v44/auth/authBoundary.js"></script>
+  <script src="./v44/sync/incrementalSync.js"></script>
+
+  <script>
+    (function () {
+      'use strict';
+      const { LegacyMigration, Auth, IncrementalSync } = window.NurtureV44;
+
+      // Theme toggle (Nurture Light / Orbit Dark)
+      document.getElementById('themeBtn').addEventListener('click', () => {
+        const html = document.documentElement;
+        html.setAttribute('data-theme', html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+      });
+
+      // 100% Synthetic legacy backup containing intentional edge cases for validation
+      function buildSyntheticLegacyBackup() {
+        return {
+          version: 1,
+          active: 'baby_synth_1',
+          theme: 'light',
+          babies: [
+            {
+              id: 'baby_synth_1',
+              name: 'Bebé Demo',
+              birth: '2026-10-25T09:00', // Missing timezone (naive local)
+              sex: 'X',
+              gestation: '39',
+              feeding: 'mixed',
+              milk: 'Fórmula Exemplo',
+              interval: 180,
+              limit: 900,
+              clinical: 'Plano clínico fictício (inalterado).',
+              alarm: false,
+              early: 10,
+            },
+            {
+              id: 'baby_synth_2',
+              name: 'Bebé Demo', // Duplicate name — MUST NOT be silently merged
+              birth: '2026-10-25T09:05:00Z',
+              sex: 'F',
+              gestation: '39',
+              feeding: 'breast',
+              interval: 180,
+              alarm: false,
+              early: 10,
+            },
+          ],
+          entries: [
+            { id: 'e_s1', baby: 'baby_synth_1', type: 'feed', at: '2026-12-08T08:15', method: 'formula', ml: 110, pee: 'yes', poo: 'no', note: 'Toma sintética' },
+            { id: 'e_s2', baby: 'baby_synth_1', type: 'feed', at: '2026-12-08T11:30', method: 'expressed', ml: 95, note: 'Mesma hora que e_s3' },
+            { id: 'e_s3', baby: 'baby_synth_1', type: 'feed', at: '2026-12-08T11:30', method: 'formula', ml: 30, note: 'Reforço na mesma hora — nunca descartar' },
+            { id: 'e_s4', baby: 'baby_synth_1', type: 'diaper', at: '2026-12-08T12:00:00Z', pee: 'yes', poo: 'yes', color: 'amarelo' },
+            { id: 'e_s5', baby: 'baby_synth_1', type: 'sleep', at: '2026-12-08T13:00:00Z', minutes: 95 },
+            { id: 'e_s6', baby: 'baby_synth_1', type: 'health', at: '2026-12-08T15:00:00Z', title: 'Temperatura', temperature: 36.7 },
+            { id: 'e_s6', baby: 'baby_synth_1', type: 'food', at: '2026-12-08T16:00:00Z', note: 'ID duplicado propositado para teste' },
+            { id: '', baby: 'baby_synth_2', type: 'memory', at: '2026-12-08T17:00:00Z', note: 'ID inválido propositado para teste' },
+          ],
+          measures: [
+            { id: 'm_s1', baby: 'baby_synth_1', at: '2026-12-07T10:00', weight: 4950, length: 56.5, head: 38.2, note: 'Medição sintética' },
+          ],
+          appointments: [
+            { id: 'a_s1', baby: 'baby_synth_1', at: '2026-12-15T10:30:00Z', title: 'Consulta Pediatria (Exemplo)', kind: 'consultation', early: 30 },
+          ],
+          observations: [
+            { id: 'o_s1', baby: 'baby_synth_1', at: '2026-12-08T18:00:00Z', note: 'Observação sintética preservada.' },
+          ],
+          sleepTimers: {
+            baby_synth_1: { startedAt: '2026-12-08T21:00:00Z' },
+          },
+        };
+      }
+
+      // Simulated Zero-Setup Auth
+      const auth = Auth.createSimulatedZeroSetupAuth();
+      const syncEngine = IncrementalSync.createIncrementalSyncEngine({ initialStatus: 'local-only', simulated: true });
+      let currentPreview = null;
+      let simServerRev = 0;
+
+      function renderAuth() {
+        const s = auth.getSession();
+        const el = document.getElementById('authSummary');
+        if (!s) {
+          el.textContent = 'Estado: sem sessão cloud simulada (modo local-first).';
+          syncEngine.setStatus('local-only');
+        } else {
+          el.textContent = `Sessão simulada: ${s.email} · Família: ${s.familyName} (${s.role}) · ID: ${s.familyId}`;
+          syncEngine.setStatus('ready-simulated');
+        }
+        renderSync();
+      }
+
+      function renderSync() {
+        const snap = syncEngine.getSnapshot();
+        document.getElementById('syncStatusText').textContent = snap.status;
+        document.getElementById('syncRevText').textContent = 'Revisão: ' + snap.lastPulledRevision;
+        document.getElementById('kpiOutbox').textContent = snap.pendingOutboxCount;
+        document.getElementById('kpiActive').textContent = snap.activeRecordCount;
+        document.getElementById('kpiTombs').textContent = snap.tombstoneCount;
+        const dot = document.getElementById('syncDot');
+        dot.className = 'dot' + (snap.status.startsWith('synced') ? ' ok' : snap.status.includes('simulated') ? ' sim' : '');
+      }
+
+      document.getElementById('btnStartFamily').addEventListener('click', async () => {
+        try {
+          await auth.signInWithMagicLink(document.getElementById('emailInput').value);
+          await auth.createFamily(document.getElementById('familyInput').value);
+          renderAuth();
+        } catch (err) {
+          document.getElementById('authSummary').textContent = 'Erro: ' + err.message;
+        }
+      });
+
+      document.getElementById('btnJoinFamily').addEventListener('click', async () => {
+        try {
+          await auth.signInWithMagicLink(document.getElementById('emailInput').value);
+          await auth.joinWithInviteCode('DEMO-44-INVITE');
+          renderAuth();
+        } catch (err) {
+          document.getElementById('authSummary').textContent = 'Erro: ' + err.message;
+        }
+      });
+
+      document.getElementById('btnSignOut').addEventListener('click', async () => {
+        await auth.signOut();
+        renderAuth();
+      });
+
+      let demoOpCounter = 1;
+      document.getElementById('btnQueueFeed').addEventListener('click', () => {
+        const id = 'sim_feed_' + demoOpCounter++;
+        const res = syncEngine.enqueue({
+          collection: 'care_records',
+          recordId: id,
+          action: 'upsert',
+          payload: { type: 'feed', ml: 100 },
+          idempotencyKey: 'demo-op-' + id,
+        });
+        document.getElementById('syncLog').textContent = `Enfileirado upsert ${id} (duplicado=${res.duplicate}).`;
+        renderSync();
+      });
+
+      document.getElementById('btnQueueTomb').addEventListener('click', () => {
+        const id = 'sim_feed_' + Math.max(1, demoOpCounter - 1);
+        syncEngine.enqueue({
+          collection: 'care_records',
+          recordId: id,
+          action: 'delete',
+          idempotencyKey: 'demo-tomb-' + id + '-' + Date.now(),
+        });
+        document.getElementById('syncLog').textContent = `Enfileirado tombstone de remoção para ${id}.`;
+        renderSync();
+      });
+
+      document.getElementById('btnFlushSync').addEventListener('click', async () => {
+        if (!auth.getSession()) {
+          document.getElementById('syncLog').textContent = 'Inicia sessão simulada primeiro no painel 1.';
+          return;
+        }
+        const res = await syncEngine.flushOutbox(async (ops) => {
+          const changes = ops.map((op) => ({
+            collection: op.collection,
+            recordId: op.recordId,
+            revision: ++simServerRev,
+            deletedAt: op.deletedAt,
+            payload: op.payload,
+          }));
+          syncEngine.applyRemoteBatch({ changes, latestRevision: simServerRev });
+          return { latestRevision: simServerRev };
+        });
+        document.getElementById('syncLog').textContent = `Sincronização simulada concluída: ${res.pushed} operação(ões), revisão ${syncEngine.getSnapshot().lastPulledRevision}.`;
+        renderSync();
+      });
+
+      function renderPreview(preview) {
+        currentPreview = preview;
+        const c = preview.counts;
+        document.getElementById('cBabies').textContent = c.babies;
+        document.getElementById('cEntries').textContent = c.entries;
+        document.getElementById('cMeasures').textContent = c.measures;
+        document.getElementById('cAppts').textContent = c.appointments;
+        document.getElementById('cObs').textContent = c.observations;
+        document.getElementById('cWarn').textContent = preview.warnings.length;
+
+        const badge = document.getElementById('formatBadge');
+        badge.style.display = 'inline-block';
+        badge.textContent = preview.encrypted ? 'Encrypted FCVault v1' : 'Legacy JSON v1';
+
+        const breakdown = Object.entries(c.entriesByType)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(' · ');
+        document.getElementById('categoryBreakdown').textContent =
+          `Categorias preservadas em entries (${c.entries}): ${breakdown} · sleepTimers: ${c.sleepTimers} · authorizedToUpload: ${preview.authorizedToUpload}`;
+
+        const list = document.getElementById('warningList');
+        list.innerHTML = '';
+        preview.warnings.forEach((w) => {
+          const li = document.createElement('li');
+          li.className = 'warn-item ' + w.severity;
+          li.innerHTML = `<strong>[${w.code}]</strong> (${w.collection}${w.recordId ? ' · ' + w.recordId : ''}): ${w.message}`;
+          list.appendChild(li);
+        });
+
+        document.getElementById('uploadResult').textContent = 'Pré-visualização concluída em modo só de leitura. Nenhum dado foi enviado.';
+      }
+
+      document.getElementById('btnRunPlain').addEventListener('click', async () => {
+        const preview = await LegacyMigration.previewLegacyMigration(buildSyntheticLegacyBackup());
+        renderPreview(preview);
+      });
+
+      document.getElementById('btnRunEncrypted').addEventListener('click', async () => {
+        if (!window.FCVault || !window.FCVault.available()) {
+          document.getElementById('uploadResult').textContent = 'WebCrypto indisponível neste contexto (usa localhost ou HTTPS para testar FCVault).';
+          return;
+        }
+        const pass = 'synthetic-demo-passphrase-v44';
+        const sealed = await window.FCVault.seal(buildSyntheticLegacyBackup(), pass);
+        const preview = await LegacyMigration.previewLegacyMigration(sealed, { password: pass, vault: window.FCVault });
+        renderPreview(preview);
+      });
+
+      document.getElementById('btnAuthorizedUpload').addEventListener('click', async () => {
+        const authorized = document.getElementById('authorizeCheck').checked;
+        const out = document.getElementById('uploadResult');
+        if (!currentPreview) {
+          out.textContent = 'Executa primeiro a pré-visualização.';
+          return;
+        }
+        try {
+          const res = await LegacyMigration.executeAuthorizedMigration(currentPreview, {
+            authorized,
+            uploader: async (plan) => ({
+              simulated: true,
+              babiesQueued: plan.babies.length,
+              recordsQueued: plan.entries.length + plan.measures.length + plan.appointments.length + plan.observations.length,
+            }),
+          });
+          out.textContent = `Upload simulado autorizado: ${res.result.babiesQueued} bebés e ${res.result.recordsQueued} registos preparados (sem rede; dados originais intactos).`;
+        } catch (err) {
+          out.textContent = 'Bloqueado: ' + err.message;
+        }
+      });
+
+      // Auto-run read-only synthetic preview on load
+      LegacyMigration.previewLegacyMigration(buildSyntheticLegacyBackup()).then(renderPreview);
+      renderSync();
+    })();
+  </script>
+</body>
+</html>
