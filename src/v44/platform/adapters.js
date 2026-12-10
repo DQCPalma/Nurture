@@ -59,7 +59,8 @@
         blob = new Blob([String(content)], { type: mime });
       }
 
-      if (typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof File !== 'undefined') {
+      const isMobileUa = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      if (isMobileUa && typeof navigator.canShare === 'function' && typeof File !== 'undefined') {
         try {
           const file = new File([blob], safeName, { type: mime });
           if (navigator.canShare({ files: [file] })) {
