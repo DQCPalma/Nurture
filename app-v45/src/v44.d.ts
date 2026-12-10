@@ -1,0 +1,54 @@
+/// <reference types="vite/client" />
+
+declare module '@v44/version.js' {
+  const Version: any;
+  export default Version;
+}
+declare module '@v44/domain/schema.js' {
+  const Domain: any;
+  export default Domain;
+}
+declare module '@v44/persistence/localAdapter.js' {
+  const Persistence: any;
+  export default Persistence;
+}
+declare module '@v44/sync/incrementalSync.js' {
+  const IncrementalSync: any;
+  export default IncrementalSync;
+}
+declare module '@v44/cloud/supabaseAdapter.js' {
+  const SupabaseCloud: any;
+  export default SupabaseCloud;
+}
+declare module '@v44/migration/legacyMigration.js' {
+  const LegacyMigration: any;
+  export default LegacyMigration;
+}
+declare module '@v44/platform/adapters.js' {
+  const Platform: any;
+  export default Platform;
+}
+declare module '@www/intelligence.js' {
+  const Intelligence: any;
+  export default Intelligence;
+}
+declare module '@www/extended.js' {
+  const Extended: any;
+  export default Extended;
+}
+declare module '@www/report.js' {
+  const Report: any;
+  export default Report;
+}
+declare module '@www/docimport.js' {
+  const DocImport: any;
+  export default DocImport;
+}
+declare module '@www/knowledge.js' {
+  const Knowledge: any;
+  export default Knowledge;
+}
+declare module '@www/vault42.js' {
+  const FCVault: any;
+  export default FCVault;
+}

@@ -6,8 +6,11 @@
   "main": "main.cjs",
   "scripts": {
     "prepare:web": "node prepare.cjs",
+    "prepare:universal": "node prepare.cjs --universal",
     "start": "npm run prepare:web && electron .",
-    "build:win": "npm run prepare:web && electron-builder --win nsis"
+    "start:universal": "npm run prepare:universal && electron .",
+    "build:win": "npm run prepare:web && electron-builder --win nsis",
+    "build:win:universal": "npm run prepare:universal && electron-builder --win nsis"
   },
   "devDependencies": {
     "electron": "45.6.1",
