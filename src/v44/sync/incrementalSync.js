@@ -215,7 +215,10 @@
 
       flushing = true;
       status = 'syncing';
-      const batch = Domain.deepClone(outbox);
+      // Preserve legacy device-wipe entries for recovery, but never transmit them.
+      const batch = Domain.deepClone(outbox.filter((op) =>
+        op.action !== 'delete' || !op.idempotencyKey.startsWith('wipe-')
+      ));
       let acknowledged = 0;
       let conflictCount = 0;
 
@@ -417,6 +420,13 @@
       emitChange();
     }
 
+    async function clearLocalRecords() {
+      records.clear();
+      pullCursor = 0;
+      await persistState();
+      emitChange();
+    }
+
     async function purgeNamespaceCache() {
       outbox.length = 0;
       conflicts.length = 0;
@@ -448,6 +458,7 @@
       hydrate,
       persist: persistState,
       purgeNamespaceCache,
+      clearLocalRecords,
       subscribe,
       enqueue,
       enqueueAndPersist,

@@ -196,7 +196,7 @@ export function App() {
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
 
   const scopeGenRef = useRef(0);
-  const autoSyncRef = useRef<{ syncOnce: () => Promise<any>; stop: () => void } | null>(null);
+  const autoSyncRef = useRef<{ syncOnce: () => Promise<any>; stop: () => Promise<unknown> } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const persistence = useMemo(() => {
@@ -1703,20 +1703,13 @@ export function App() {
                     return added;
                   }}
                   onClearLocalDeviceData={async () => {
-                    // V5.0 fix: clear ONLY this device's cached copy of the active namespace.
-                    // Never enqueue sync deletes here — in a family namespace they would erase the
-                    // shared records for every caregiver on the next sync.
-                    if (autoSyncRef.current) {
-                      autoSyncRef.current.stop();
-                      autoSyncRef.current = null;
-                    }
-                    await syncEngine.purgeNamespaceCache();
+                    const sync = autoSyncRef.current;
+                    autoSyncRef.current = null;
+                    await sync?.stop();
+                    await syncEngine.clearLocalRecords();
                     setRecords([]);
                     setBabies([]);
-                    if (userId && selectedFamilyId) {
-                      // Signed into a family: stop here so the cloud copy is not downloaded again.
-                      await handleSignOut().catch(() => {});
-                    }
+                    if (!demoMode && userId && selectedFamilyId) await handleSignOut();
                   }}
                   onDeleteCloudAccountData={async () => {
                     await cloud.deleteMyCloudAccountData();

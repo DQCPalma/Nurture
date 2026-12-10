@@ -421,8 +421,15 @@
       const onError = opts && typeof opts.onError === 'function' ? opts.onError : null;
       const transports = createSyncTransports(familyId);
       let stopped = false;
+      let inFlight;
 
-      async function syncOnce() {
+      function syncOnce() {
+        if (stopped) return Promise.resolve(null);
+        if (!inFlight) inFlight = runSync().finally(() => { inFlight = undefined; });
+        return inFlight;
+      }
+
+      async function runSync() {
         if (stopped || !session?.access_token) return null;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           syncEngine.setStatus('offline');
@@ -460,6 +467,7 @@
           clearInterval(timer);
           if (typeof window !== 'undefined') window.removeEventListener('online', onOnline);
           if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+          return inFlight?.catch(() => {});
         },
       };
     }
