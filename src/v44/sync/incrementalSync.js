@@ -417,6 +417,18 @@
       emitChange();
     }
 
+    async function purgeNamespaceCache() {
+      outbox.length = 0;
+      conflicts.length = 0;
+      seenIdempotencyKeys.clear();
+      records.clear();
+      pullCursor = 0;
+      lastPushedSeq = 0;
+      status = 'revoked';
+      await persistState();
+      emitChange();
+    }
+
     function getSnapshot() {
       return {
         namespace,
@@ -435,6 +447,7 @@
       namespace,
       hydrate,
       persist: persistState,
+      purgeNamespaceCache,
       subscribe,
       enqueue,
       enqueueAndPersist,

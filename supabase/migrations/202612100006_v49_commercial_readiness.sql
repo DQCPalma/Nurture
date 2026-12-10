@@ -125,7 +125,7 @@ DECLARE
   v_uid UUID := auth.uid();
   v_target public.family_memberships;
 BEGIN
-  IF v_uid IS NULL OR NOT public.nurture_is_family_owner(p_family_id) THEN
+  IF v_uid IS NULL OR public.nurture_is_family_owner(p_family_id) IS DISTINCT FROM TRUE THEN
     RAISE EXCEPTION 'Only an active family owner can transfer ownership' USING ERRCODE = '42501';
   END IF;
   IF p_new_owner_id IS NULL OR p_new_owner_id = v_uid THEN
@@ -241,7 +241,7 @@ DECLARE
   v_uid UUID := auth.uid();
   v_family public.families;
 BEGIN
-  IF v_uid IS NULL OR NOT public.nurture_is_family_owner(p_family_id) THEN
+  IF v_uid IS NULL OR public.nurture_is_family_owner(p_family_id) IS DISTINCT FROM TRUE THEN
     RAISE EXCEPTION 'Only an active family owner can delete a family' USING ERRCODE = '42501';
   END IF;
 
@@ -295,10 +295,7 @@ DECLARE
   v_inv public.caregiver_invitations;
   v_membership public.family_memberships;
 BEGIN
-  IF v_uid IS NULL THEN
-    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
-  END IF;
-  IF NOT public.nurture_is_beta_allowed() THEN
+  IF v_uid IS NULL OR public.nurture_is_beta_allowed() IS DISTINCT FROM TRUE THEN
     RAISE EXCEPTION 'Cloud access is restricted to verified, authorized private beta testers' USING ERRCODE = '42501';
   END IF;
 

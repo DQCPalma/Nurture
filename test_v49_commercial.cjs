@@ -125,9 +125,35 @@ async function run() {
     assert.throws(() => ent.assertExternalAIAllowed(), /External AI is disabled/);
   });
 
+  await test('Revoked-user purgeNamespaceCache wipes cached cloud records & outbox durably', async () => {
+    const Persistence = require('./src/v44/persistence/localAdapter.js');
+    const IncrementalSync = require('./src/v44/sync/incrementalSync.js');
+    const store = Persistence.createMemoryAdapter();
+    const sync = IncrementalSync.createIncrementalSyncEngine({ persistence: store, namespace: 'acct:u1:fam:f1' });
+    await sync.mutateAndEnqueue({
+      collection: 'care_records',
+      recordId: 'r-secret',
+      action: 'upsert',
+      payload: { baby_id: 'b1', record_type: 'feed', payload: { ml: 120 } },
+      idempotencyKey: 'op-sec-1',
+    });
+    assert.equal(sync.getActiveRecords('care_records').length, 1);
+
+    await sync.purgeNamespaceCache();
+    assert.equal(sync.getActiveRecords('care_records').length, 0);
+    assert.equal(sync.getSnapshot().pendingOutboxCount, 0);
+
+    // Hydrate fresh engine -> revoked user MUST NOT see cached cloud records
+    const syncReloaded = IncrementalSync.createIncrementalSyncEngine({ persistence: store, namespace: 'acct:u1:fam:f1' });
+    await syncReloaded.hydrate();
+    assert.equal(syncReloaded.getActiveRecords('care_records').length, 0);
+  });
+
   await test('i18n dictionary covers pt-PT, en, es-ES and legal/distribution docs exist', async () => {
     const i18nSrc = fs.readFileSync(path.join(__dirname, 'app-v45/src/lib/i18n.ts'), 'utf8');
     assert.ok(i18nSrc.includes("'pt-PT':") && i18nSrc.includes('en:') && i18nSrc.includes("'es-ES':"));
+    const appSrc = fs.readFileSync(path.join(__dirname, 'app-v45/src/App.tsx'), 'utf8');
+    assert.ok(appSrc.includes('#invite='), 'Invite links must use hash fragments rather than query parameters');
     assert.ok(fs.existsSync(path.join(__dirname, 'docs/PRIVACY_AND_TERMS_DRAFT.md')));
     assert.ok(fs.existsSync(path.join(__dirname, 'docs/DISTRIBUTION_CHECKLIST.md')));
   });

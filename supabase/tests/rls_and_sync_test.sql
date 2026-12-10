@@ -328,6 +328,36 @@ BEGIN
   IF v_cnt <> 0 THEN
     RAISE EXCEPTION 'TEST 17 FAILED: Owner B saw Caregiver A privacy settings';
   END IF;
+
+  -- TEST 18 (P0): Non-null strict FALSE helpers, unauthorized RPC denial, obsolete RPC removal
+  IF public.nurture_is_family_member(v_fam_a_id) IS NOT FALSE
+     OR public.nurture_can_write_family(v_fam_a_id) IS NOT FALSE
+     OR public.nurture_is_family_admin(v_fam_a_id) IS NOT FALSE
+     OR public.nurture_is_family_owner(v_fam_a_id) IS NOT FALSE THEN
+    RAISE EXCEPTION 'TEST 18a FAILED: boolean helper returned NULL or TRUE for non-member';
+  END IF;
+  BEGIN
+    PERFORM public.nurture_push_sync_op(
+      v_fam_a_id, 'observations', 'bbbbbbb9-bbbb-4bbb-8bbb-bbbbbbbbbbb9', 0, 'op-unauth-v49',
+      jsonb_build_object('baby_id', v_baby_a, 'observed_at_raw', '2026-12-10T12:00:00Z', 'note', 'Nope'),
+      NULL
+    );
+    RAISE EXCEPTION 'TEST 18b FAILED: unauthorized user pushed into another family';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  IF EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('nurture_upsert_care_record', 'nurture_pull_changes') AND pronamespace = 'public'::regnamespace) THEN
+    RAISE EXCEPTION 'TEST 18c FAILED: obsolete V4.4 bypass RPC still exists';
+  END IF;
+END $$;
+
+-- TEST 19 (P0): Anonymous caller denied EXECUTE on RPCs
+RESET ROLE;
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  PERFORM public.nurture_create_family('Anon Family');
+  RAISE EXCEPTION 'TEST 19 FAILED: anon executed nurture_create_family';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
 END $$;
 
 ROLLBACK;

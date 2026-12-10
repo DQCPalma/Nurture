@@ -3,11 +3,13 @@ import Domain from '@v44/domain/schema.js';
 import type { BabyProfile, CareRecordItem, DiaperState, FeedMethod } from '../types';
 import { IconClose } from './Icons';
 import { toLocalDateTimeInput } from '../lib/nurtureHelpers';
+import { translate, type Locale } from '../lib/i18n';
 
 type SheetKind = 'feed' | 'diaper' | 'sleep' | 'growth' | 'health' | 'food' | 'memory' | 'appointment' | 'observation';
 
 interface QuickLogSheetProps {
   open: boolean;
+  locale: Locale;
   initialKind: SheetKind;
   editingRecord: CareRecordItem | null;
   baby: BabyProfile;
@@ -26,6 +28,7 @@ interface QuickLogSheetProps {
 
 export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
   open,
+  locale,
   initialKind,
   editingRecord,
   baby,
@@ -53,6 +56,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
   const [noteText, setNoteText] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const t = (k: string) => translate(locale, k);
 
   useEffect(() => {
     if (!open) return;
@@ -98,7 +102,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
 
     const parsedDate = new Date(atInput);
     if (!atInput || Number.isNaN(parsedDate.getTime())) {
-      setError('Indica uma data e hora válidas.');
+      setError(t('ql_err_date'));
       return;
     }
     const isoAt = parsedDate.toISOString();
@@ -111,11 +115,11 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     const tempVal = tempText.trim() !== '' ? Number(tempText) : null;
 
     if (kind === 'sleep' && minVal === null) {
-      setError('Indica a duração do sono em minutos ou usa o cronómetro.');
+      setError(t('ql_err_sleep'));
       return;
     }
     if (kind === 'growth' && weightVal === null && lengthVal === null && headVal === null) {
-      setError('Indica pelo menos uma medição (peso, comprimento ou perímetro cefálico).');
+      setError(t('ql_err_growth'));
       return;
     }
 
@@ -187,8 +191,8 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Registo rápido">
       <div className="sheet">
         <div className="card-head">
-          <h2 className="card-title">{editingRecord ? 'Editar registo' : `Registar · ${baby.name}`}</h2>
-          <button type="button" className="btn ghost" onClick={onClose} aria-label="Fechar">
+          <h2 className="card-title">{editingRecord ? t('ql_edit') : `${t('ql_new')} · ${baby.name}`}</h2>
+          <button type="button" className="btn ghost" onClick={onClose} aria-label={t('cancel')}>
             <IconClose size={20} />
           </button>
         </div>
@@ -198,11 +202,11 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
             <div className="chip-group">
               {(['feed', 'diaper', 'sleep'] as SheetKind[]).map((k) => (
                 <button key={k} type="button" className={`chip ${kind === k ? 'active' : ''}`} onClick={() => setKind(k)}>
-                  {k === 'feed' ? 'Toma' : k === 'diaper' ? 'Fralda' : 'Sono'}
+                  {k === 'feed' ? t('feed') : k === 'diaper' ? t('diaper') : t('sleep')}
                 </button>
               ))}
               <button type="button" className="chip" onClick={() => setShowMoreKinds((v) => !v)}>
-                {showMoreKinds ? 'Menos opções' : 'Mais…'}
+                {showMoreKinds ? t('ql_less') : t('ql_more')}
               </button>
             </div>
             {showMoreKinds && (
@@ -364,9 +368,9 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
           {error && <p className="error-text" role="alert">{error}</p>}
 
           <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-            <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+            <button type="button" className="btn" onClick={onClose}>{t('cancel')}</button>
             <button type="submit" className="btn primary" disabled={saving}>
-              {saving ? 'A guardar…' : editingRecord ? 'Guardar alterações' : 'Guardar registo'}
+              {saving ? t('ql_saving') : editingRecord ? t('ql_save_edit') : t('ql_save')}
             </button>
           </div>
         </form>

@@ -3,6 +3,7 @@ import Version from '@v44/version.js';
 import Persistence from '@v44/persistence/localAdapter.js';
 import IncrementalSync from '@v44/sync/incrementalSync.js';
 import SupabaseCloud from '@v44/cloud/supabaseAdapter.js';
+import LegacyMigration from '@v44/migration/legacyMigration.js';
 import Platform from '@v44/platform/adapters.js';
 import type { BabyProfile, CareRecordItem, ConflictItem, FamilySummary, FeedMethod, NavTab, ThemeMode } from './types';
 import { detectLocale, saveLocale, translate, type Locale } from './lib/i18n';
@@ -162,10 +163,13 @@ export function App() {
   const [inviteCodeOut, setInviteCodeOut] = useState('');
   const [acceptCode, setAcceptCode] = useState(() => {
     try {
-      const fromUrl = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('invite') : null;
-      if (fromUrl) {
-        localStorage.setItem('nurture-pending-invite', fromUrl.trim());
-        return fromUrl.trim();
+      // Prefer hash fragment (#invite=...) so invite tokens never leak in URLs/server logs/Referers
+      const hash = typeof window !== 'undefined' ? window.location.hash : '';
+      const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+      const fromHash = hashParams.get('invite');
+      if (fromHash) {
+        localStorage.setItem('nurture-pending-invite', fromHash.trim());
+        return fromHash.trim();
       }
       return localStorage.getItem('nurture-pending-invite') || '';
     } catch {
@@ -297,15 +301,18 @@ export function App() {
     saveLocale(locale);
   }, [locale]);
 
-  // Preserve ?invite= token in URL and route invited users straight to family join/sign-in
+  // Scrub #invite= token from URL hash immediately so it never stays in browser history or leaks
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const inv = new URLSearchParams(window.location.search).get('invite');
-    if (inv) {
-      setAcceptCode(inv.trim());
-      setNav('more');
+    const hash = window.location.hash || '';
+    if (hash.includes('invite=')) {
+      const token = new URLSearchParams(hash.replace(/^#/, '')).get('invite');
+      if (token) {
+        setAcceptCode(token.trim());
+        setNav('more');
+      }
       if (window.history?.replaceState) {
-        window.history.replaceState(null, '', window.location.pathname);
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
     }
   }, []);
@@ -465,11 +472,19 @@ export function App() {
           syncUiFromEngine();
         }
       },
-      onError: (err: any) => {
-        if (scopeGenRef.current === gen) {
-          if (err && err.status === 401) setSessionExpired(true);
-          setSyncSnap(syncEngine.getSnapshot());
+      onError: async (err: any) => {
+        if (scopeGenRef.current !== gen) return;
+        if (err && err.status === 401) {
+          setSessionExpired(true);
+        } else if (err && err.status === 403) {
+          // Revoked membership or denied beta access: purge cached cloud records for this family immediately!
+          handle.stop();
+          await syncEngine.purgeNamespaceCache().catch(() => {});
+          setSelectedFamilyId(null);
+          if (userId) await cloud.setSelectedFamily(null, userId).catch(() => {});
+          setCloudMessage('O teu acesso a esta família foi revogado. Os dados em cache local foram limpos.');
         }
+        setSyncSnap(syncEngine.getSnapshot());
       },
     });
     autoSyncRef.current = handle;
@@ -636,51 +651,70 @@ export function App() {
     showToast('Cronómetro de sono iniciado.');
   }
 
-  async function handleImportAuthorizedLegacyPlan(plan: any): Promise<number> {
-    let count = 0;
-    for (const b of plan.babies || []) {
-      const p = b.payload || {};
-      await syncEngine.mutateAndEnqueue({
-        collection: 'babies',
-        recordId: b.legacyId,
-        action: 'upsert',
-        payload: {
-          ...p,
-          legacy_id: b.legacyId,
-          name: b.name || p.name || 'Bebé',
-          birth_raw: b.birthRaw || p.birth || '',
-          sex: p.sex || 'X',
-          gestation: p.gestation || '',
-          feeding_mode: p.feeding || 'mixed',
-          milk_label: p.milk || '',
-          clinical_plan: p.clinical || '',
-        },
-        idempotencyKey: b.idempotencyKey || `imp-baby-${activeNamespace}-${b.legacyId}`,
-      });
-      count++;
-    }
-    const mapCol = [
-      ['entries', 'care_records'],
-      ['measures', 'growth_measurements'],
-      ['appointments', 'appointments'],
-      ['observations', 'observations'],
-    ] as const;
-    for (const [srcCol, dstCol] of mapCol) {
-      for (const r of plan[srcCol] || []) {
-        const p = r.payload || {};
+  async function handleImportAuthorizedLegacyPlan(preview: any): Promise<any> {
+    const checkpointKey = `migration_checkpoint:${activeNamespace}`;
+    const savedState = (await persistence.readMeta(checkpointKey)) || { completedKeys: [], idMap: {} };
+    const idMap: Record<string, string> = { ...(savedState.idMap || {}) };
+    const mapUuid = (legacyId: string) => {
+      if (!idMap[legacyId]) idMap[legacyId] = makeUuid();
+      return idMap[legacyId];
+    };
+
+    const report = await LegacyMigration.runResumableLegacyImport(preview, {
+      authorized: true,
+      completedKeys: savedState.completedKeys || [],
+      onCheckpoint: async (keys: string[]) => {
+        await persistence.writeMeta(checkpointKey, { completedKeys: keys, idMap });
+      },
+      applyItem: async (col: string, item: any) => {
+        const p = item.payload || {};
+        if (col === 'babies') {
+          const newBabyUuid = mapUuid(item.legacyId);
+          await syncEngine.mutateAndEnqueue({
+            collection: 'babies',
+            recordId: newBabyUuid,
+            action: 'upsert',
+            payload: {
+              ...p,
+              legacy_id: item.legacyId,
+              name: item.name || p.name || 'Bebé',
+              birth_at: item.birthIso || undefined,
+              birth_raw: item.birthRaw || p.birth || '',
+              birth_tz: item.birthTz || undefined,
+              sex: p.sex || 'X',
+              gestation: p.gestation || '',
+              feeding_mode: p.feeding || 'mixed',
+              milk_label: p.milk || '',
+              clinical_plan: p.clinical || '',
+            },
+            idempotencyKey: item.idempotencyKey || `imp-baby-${activeNamespace}-${item.legacyId}`,
+          });
+          return;
+        }
+        const dstCol =
+          col === 'measures'
+            ? 'growth_measurements'
+            : col === 'appointments'
+              ? 'appointments'
+              : col === 'observations'
+                ? 'observations'
+                : 'care_records';
+        const newRecUuid = mapUuid(`${dstCol}:${item.legacyId}`);
+        const mappedBabyUuid = mapUuid(item.babyLegacyId || p.baby || '');
         await syncEngine.mutateAndEnqueue({
           collection: dstCol,
-          recordId: r.legacyId,
+          recordId: newRecUuid,
           action: 'upsert',
           payload: {
             ...p,
-            legacy_id: r.legacyId,
-            baby_id: r.babyLegacyId || p.baby,
-            record_type: r.recordType || p.type || 'feed',
-            recorded_at: r.recordedAtIso || undefined,
-            recorded_at_raw: r.recordedAtRaw || p.at || '',
-            measured_at: dstCol === 'growth_measurements' ? (r.recordedAtIso || undefined) : undefined,
-            measured_at_raw: dstCol === 'growth_measurements' ? (r.recordedAtRaw || p.at || '') : undefined,
+            legacy_id: item.legacyId,
+            baby_id: mappedBabyUuid,
+            record_type: item.recordType || p.type || 'feed',
+            recorded_at: item.recordedAtIso || undefined,
+            recorded_at_raw: item.recordedAtRaw || p.at || '',
+            timezone: item.timezone || undefined,
+            measured_at: dstCol === 'growth_measurements' ? (item.recordedAtIso || undefined) : undefined,
+            measured_at_raw: dstCol === 'growth_measurements' ? (item.recordedAtRaw || p.at || '') : undefined,
             weight_g: p.weight ?? p.weight_g ?? null,
             length_cm: p.length ?? p.length_cm ?? null,
             head_cm: p.head ?? p.head_cm ?? null,
@@ -689,12 +723,15 @@ export function App() {
             extraPayload: p,
             payload: p,
           },
-          idempotencyKey: r.idempotencyKey || `imp-${dstCol}-${activeNamespace}-${r.legacyId}`,
+          idempotencyKey: item.idempotencyKey || `imp-${dstCol}-${activeNamespace}-${item.legacyId}`,
         });
-        count++;
-      }
+      },
+    });
+    if (report.reconciled) {
+      await persistence.writeMeta(checkpointKey, { completedKeys: [], idMap: {} });
     }
-    return count;
+    if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
+    return report;
   }
 
   async function handleCloudAuth(mode: 'signup' | 'signin' | 'recover') {
@@ -1373,7 +1410,8 @@ export function App() {
                               type="button"
                               className="btn"
                               onClick={() => {
-                                const link = `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(inviteCodeOut)}`;
+                                // Use URL hash fragment (#invite=...) so tokens are never sent to servers or Referer logs
+                                const link = `${window.location.origin}${window.location.pathname}#invite=${encodeURIComponent(inviteCodeOut)}`;
                                 navigator.clipboard?.writeText(link).then(() => showToast('Link de convite copiado.')).catch(() => {});
                               }}
                             >
@@ -1522,8 +1560,9 @@ export function App() {
                   </div>
                 </section>
 
-                {/* Feature Parity Tools: Reports PDF/CSV, FCVault Backups, Record-Specific Migration, PDF/DOCX/OCR, Calendar, Knowledge, Privacy & PWA */}
+                {/* Feature Parity Tools: Reports PDF/CSV, FCVault Backups, Resumable Migration, PDF/DOCX/OCR, Notifications, Privacy & PWA */}
                 <ParityTools
+                  locale={locale}
                   babies={babies}
                   records={records}
                   activeBaby={activeBaby}
@@ -1539,6 +1578,13 @@ export function App() {
                     }
                   }}
                   onImportAuthorizedPlan={handleImportAuthorizedLegacyPlan}
+                  onSavePrivacyPrefs={async ({ retentionDays, consentVersion }) => {
+                    if (userId && cloud.isConfigured()) {
+                      try {
+                        await cloud.savePrivacySettings({ consentVersion, retentionDays, allowAiConsent: false });
+                      } catch {}
+                    }
+                  }}
                   onApplyDocProposals={async (proposals) => {
                     if (!activeBaby || !proposals) return 0;
                     let added = 0;
@@ -1636,6 +1682,7 @@ export function App() {
       {activeBaby && (
         <QuickLogSheet
           open={sheetOpen}
+          locale={locale}
           initialKind={sheetKind}
           editingRecord={editingRecord}
           baby={activeBaby}
