@@ -192,14 +192,14 @@
 </head>
 <body>
   <div class="banner">
-    DEMO V4.4 FOUNDATION · 100% SYNTHETIC DATA · ZERO NETWORK CALLS · NOT A MEDICAL DEVICE · KEEP AN INDEPENDENT ALARM
+    DEMO V4.5 ZERO SETUP CLOUD · 100% SYNTHETIC DATA · SIMULATED CLOUD (NO NETWORK) · NOT A MEDICAL DEVICE · KEEP AN INDEPENDENT ALARM
   </div>
 
   <div class="wrap">
     <header>
       <div>
-        <h1>Nurture V4.4 — Foundation Demo</h1>
-        <p class="sub">Zero-Setup Cloud Onboarding (Simulated) &amp; Safe Legacy Migration Engine (Functional Local)</p>
+        <h1>Nurture V4.5 — Zero Setup Cloud Demo</h1>
+        <p class="sub">Zero-Setup Onboarding, Caregiver Invites, Offline Sync (Simulated Transport) &amp; Safe Legacy Migration (Functional Local)</p>
       </div>
       <div class="row">
         <button id="themeBtn" type="button">Alternar tema (Nurture Light / Orbit Dark)</button>
@@ -227,11 +227,13 @@
           <input id="familyInput" type="text" value="Família Demo" />
         </div>
         <div class="row">
-          <button id="btnStartFamily" class="primary" type="button">Entrar &amp; Criar Família</button>
-          <button id="btnJoinFamily" type="button">Entrar com Código (DEMO-44)</button>
+          <button id="btnStartFamily" class="primary" type="button">Criar Conta &amp; Família</button>
+          <button id="btnGenInvite" type="button">Gerar Convite Único</button>
+          <button id="btnJoinFamily" type="button">Aceitar Convite (DEMO-45)</button>
           <button id="btnSignOut" type="button">Terminar sessão</button>
         </div>
-        <p id="authSummary" class="muted" style="margin-top:10px">Estado: sem sessão cloud simulada (modo local-first).</p>
+        <p id="inviteSummary" class="muted" style="margin-top:8px"></p>
+        <p id="authSummary" class="muted" style="margin-top:6px">Estado: modo local-only (funciona sem conta).</p>
       </section>
 
       <!-- 2. Proposed Cloud Connection Status & Incremental Sync -->
@@ -251,8 +253,9 @@
           <div class="kpi"><div class="val" id="kpiTombs">0</div><div class="lbl">Tombstones</div></div>
         </div>
         <div class="row">
-          <button id="btnQueueFeed" type="button">+ Enfileirar toma (idempotente)</button>
-          <button id="btnQueueTomb" type="button">+ Simular tombstone (delete)</button>
+          <button id="btnQueueFeed" type="button">+ Registar offline (toma)</button>
+          <button id="btnQueueTomb" type="button">+ Tombstone (delete)</button>
+          <button id="btnToggleOffline" type="button">Modo Offline: OFF</button>
           <button id="btnFlushSync" class="primary" type="button">Sincronizar (Simulado)</button>
         </div>
         <p id="syncLog" class="muted" style="margin-top:10px">Nenhuma operação na fila.</p>
@@ -291,10 +294,16 @@
         <ul id="warningList" class="warn-list"></ul>
 
         <div class="consent-box">
+          <input id="resolveCheck" type="checkbox" />
+          <label for="resolveCheck">
+            <strong>Resolver ambiguidades:</strong> Confirmar fuso <code>Europe/Lisbon</code>, manter bebés com nome igual separados e aceitar IDs provisórios para IDs duplicados/inválidos.
+          </label>
+        </div>
+        <div class="consent-box">
           <input id="authorizeCheck" type="checkbox" />
           <label for="authorizeCheck">
             <strong>Autorização explícita:</strong> Confirmo que revi os avisos acima e autorizo o envio simulado
-            para a cloud V4.4 (os dados originais locais permanecem intactos).
+            para a cloud V4.5 (os dados originais locais permanecem intactos).
           </label>
         </div>
         <div class="row">
@@ -463,23 +472,48 @@
         renderSync();
       });
 
+      document.getElementById('btnGenInvite').addEventListener('click', () => {
+        const s = auth.getSession();
+        if (!s) {
+          document.getElementById('inviteSummary').textContent = 'Cria primeiro uma conta e família simulada.';
+          return;
+        }
+        const code = 'INV-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+        document.getElementById('inviteSummary').textContent = `Convite único simulado (72h, SHA-256 no servidor): ${code}`;
+      });
+
+      let simulatedOffline = false;
+      document.getElementById('btnToggleOffline').addEventListener('click', (e) => {
+        simulatedOffline = !simulatedOffline;
+        e.target.textContent = 'Modo Offline: ' + (simulatedOffline ? 'ON' : 'OFF');
+        if (simulatedOffline) syncEngine.setStatus('offline');
+        else if (auth.getSession()) syncEngine.setStatus('ready-simulated');
+        renderSync();
+      });
+
       document.getElementById('btnFlushSync').addEventListener('click', async () => {
         if (!auth.getSession()) {
           document.getElementById('syncLog').textContent = 'Inicia sessão simulada primeiro no painel 1.';
           return;
         }
-        const res = await syncEngine.flushOutbox(async (ops) => {
-          const changes = ops.map((op) => ({
-            collection: op.collection,
-            recordId: op.recordId,
-            revision: ++simServerRev,
-            deletedAt: op.deletedAt,
-            payload: op.payload,
-          }));
-          syncEngine.applyRemoteBatch({ changes, latestRevision: simServerRev });
-          return { latestRevision: simServerRev };
+        if (simulatedOffline) {
+          syncEngine.setStatus('offline');
+          document.getElementById('syncLog').textContent = 'Offline: alterações preservadas na outbox local.';
+          renderSync();
+          return;
+        }
+        const simEvents = [];
+        const pushRes = await syncEngine.flushOutbox(async (op) => {
+          const seq = ++simServerRev;
+          const rev = (op.expectedRevision || 0) + 1;
+          simEvents.push({ seq, collection: op.collection, record_id: op.recordId, record_revision: rev, deleted_at: op.deletedAt, payload: op.payload });
+          return { ok: true, revision: rev, seq, deleted_at: op.deletedAt, record: op.payload };
         });
-        document.getElementById('syncLog').textContent = `Sincronização simulada concluída: ${res.pushed} operação(ões), revisão ${syncEngine.getSnapshot().lastPulledRevision}.`;
+        const pullRes = await syncEngine.pullAll(async (sinceSeq) => {
+          const events = simEvents.filter((e) => e.seq > sinceSeq);
+          return { events, next_cursor: events.length ? events[events.length - 1].seq : sinceSeq, has_more: false };
+        });
+        document.getElementById('syncLog').textContent = `Sync simulado: ${pushRes.acknowledged} ack(s), cursor pull=${pullRes.pullCursor}.`;
         renderSync();
       });
 
@@ -533,13 +567,25 @@
 
       document.getElementById('btnAuthorizedUpload').addEventListener('click', async () => {
         const authorized = document.getElementById('authorizeCheck').checked;
+        const resolved = document.getElementById('resolveCheck').checked;
         const out = document.getElementById('uploadResult');
-        if (!currentPreview) {
-          out.textContent = 'Executa primeiro a pré-visualização.';
-          return;
-        }
+        const preview = await LegacyMigration.previewLegacyMigration(
+          buildSyntheticLegacyBackup(),
+          resolved
+            ? {
+                defaultTimezone: 'Europe/Lisbon',
+                resolutions: {
+                  confirmDefaultTimezone: true,
+                  confirmDistinctDuplicateBabies: true,
+                  allowProvisionalIds: true,
+                  allowOrphanBabyRefs: true,
+                },
+              }
+            : {}
+        );
+        renderPreview(preview);
         try {
-          const res = await LegacyMigration.executeAuthorizedMigration(currentPreview, {
+          const res = await LegacyMigration.executeAuthorizedMigration(preview, {
             authorized,
             uploader: async (plan) => ({
               simulated: true,

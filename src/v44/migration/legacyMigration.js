@@ -277,10 +277,33 @@
     };
 
     const hasFatalError = warnings.some((w) => w.severity === 'error');
+    const resolutions = opts.resolutions || {};
+
+    // Block ambiguous legacy imports until duplicate IDs, orphan references, duplicate baby names,
+    // and missing/invalid timezone issues are explicitly resolved by the user.
+    const BLOCKING_CODES = {
+      INVALID_ID: () => resolutions.allowProvisionalIds === true,
+      DUPLICATE_ID: () => resolutions.allowProvisionalIds === true,
+      ORPHAN_BABY_REF: () => resolutions.allowOrphanBabyRefs === true,
+      DUPLICATE_BABY_NAME_NOT_MERGED: () => resolutions.confirmDistinctDuplicateBabies === true,
+      MISSING_TIMEZONE: () => Boolean(fallbackTz && resolutions.confirmDefaultTimezone === true),
+      AMBIGUOUS_OR_MISSING_TZ: () => Boolean(fallbackTz && resolutions.confirmDefaultTimezone === true),
+      INVALID_TIMESTAMP: () => resolutions.allowInvalidTimestamps === true,
+    };
+
+    const blockingIssues = warnings.filter((w) => {
+      if (w.severity === 'error') return true;
+      const resolver = BLOCKING_CODES[w.code];
+      return resolver ? !resolver() : false;
+    });
+
+    const requiresResolution = blockingIssues.length > 0;
 
     return {
       ok: !hasFatalError,
-      canMigrate: !hasFatalError,
+      canMigrate: !hasFatalError && !requiresResolution,
+      requiresResolution,
+      blockingIssues,
       encrypted: loaded.encrypted,
       sourceFormat: loaded.sourceFormat,
       authorizedToUpload: false, // Always false until user explicitly authorizes upload
@@ -291,13 +314,18 @@
   }
 
   /**
-   * Executes an upload ONLY when explicit user authorization and an uploader adapter are provided.
+   * Executes an upload ONLY when all blocking ambiguities are resolved,
+   * explicit user authorization is granted, and an uploader adapter is provided.
    * Never mutates the preview or original backup.
    */
   async function executeAuthorizedMigration(preview, options) {
     const opts = options || {};
-    if (!preview || !preview.canMigrate || !preview.plan) {
-      throw new Error('Cannot migrate: preview is invalid or contains blocking errors.');
+    if (!preview || !preview.plan || !preview.ok) {
+      throw new Error('Cannot migrate: preview is invalid or contains fatal schema errors.');
+    }
+    if (preview.requiresResolution || !preview.canMigrate) {
+      const codes = [...new Set((preview.blockingIssues || []).map((i) => i.code))].join(', ');
+      throw new Error(`Ambiguous legacy import blocked until resolved: ${codes || 'unresolved warnings'}.`);
     }
     if (opts.authorized !== true) {
       throw new Error('Explicit user authorization (authorized: true) is required before uploading any data.');

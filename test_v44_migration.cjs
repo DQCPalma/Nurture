@@ -58,7 +58,8 @@ async function run() {
 
     assert.equal(JSON.stringify(original), snapshotBefore, 'Original backup was mutated');
     assert.equal(preview.ok, true);
-    assert.equal(preview.canMigrate, true);
+    assert.equal(preview.requiresResolution, true, 'Ambiguous backup must require explicit resolution');
+    assert.equal(preview.canMigrate, false, 'Ambiguous backup must block upload until resolved');
     assert.equal(preview.authorizedToUpload, false);
     assert.equal(preview.counts.babies, 2, 'Babies sharing name must NOT be merged');
     assert.equal(preview.counts.entries, 9, 'Shared-timestamp and duplicate-ID records must NOT be discarded');
@@ -102,7 +103,16 @@ async function run() {
   });
 
   await test('Blocks upload without explicit authorization', async () => {
-    const preview = await LegacyMigration.previewLegacyMigration(makeSyntheticLegacy());
+    const preview = await LegacyMigration.previewLegacyMigration(makeSyntheticLegacy(), {
+      defaultTimezone: 'Europe/Lisbon',
+      resolutions: {
+        confirmDefaultTimezone: true,
+        confirmDistinctDuplicateBabies: true,
+        allowProvisionalIds: true,
+        allowInvalidTimestamps: true,
+      },
+    });
+    assert.equal(preview.canMigrate, true);
     let called = false;
     await assert.rejects(
       () => LegacyMigration.executeAuthorizedMigration(preview, { authorized: false, uploader: async () => { called = true; } }),
