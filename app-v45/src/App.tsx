@@ -655,9 +655,36 @@ export function App() {
     const checkpointKey = `migration_checkpoint:${activeNamespace}`;
     const savedState = (await persistence.readMeta(checkpointKey)) || { completedKeys: [], idMap: {} };
     const idMap: Record<string, string> = { ...(savedState.idMap || {}) };
-    const mapUuid = (legacyId: string) => {
-      if (!idMap[legacyId]) idMap[legacyId] = makeUuid();
-      return idMap[legacyId];
+    const toDstCol = (col: string) =>
+      col === 'babies'
+        ? 'babies'
+        : col === 'measures'
+          ? 'growth_measurements'
+          : col === 'appointments'
+            ? 'appointments'
+            : col === 'observations'
+              ? 'observations'
+              : 'care_records';
+    const mapKeyFor = (col: string, legacyId: string) =>
+      col === 'babies' ? legacyId : `${toDstCol(col)}:${legacyId}`;
+    const findPersistedRecord = (dstCol: string, legacyId: string, mappedUuid?: string) => {
+      const active = syncEngine.getActiveRecords(dstCol);
+      return active.find(
+        (r: any) =>
+          (mappedUuid && r.recordId === mappedUuid) ||
+          (r.payload && r.payload.legacy_id === legacyId)
+      );
+    };
+    const mapUuid = (col: string, legacyId: string) => {
+      const k = mapKeyFor(col, legacyId);
+      const dstCol = toDstCol(col);
+      const existing = findPersistedRecord(dstCol, legacyId, idMap[k]);
+      if (existing?.recordId) {
+        idMap[k] = existing.recordId;
+        return existing.recordId;
+      }
+      if (!idMap[k]) idMap[k] = makeUuid();
+      return idMap[k];
     };
 
     const report = await LegacyMigration.runResumableLegacyImport(preview, {
@@ -666,10 +693,35 @@ export function App() {
       onCheckpoint: async (keys: string[]) => {
         await persistence.writeMeta(checkpointKey, { completedKeys: keys, idMap });
       },
+      isAlreadyPersisted: (col: string, item: any) => {
+        const dstCol = toDstCol(col);
+        const k = mapKeyFor(col, item.legacyId);
+        const existing = findPersistedRecord(dstCol, item.legacyId, idMap[k]);
+        if (existing?.recordId) {
+          idMap[k] = existing.recordId;
+          return true;
+        }
+        return false;
+      },
+      prepareVerification: async () => {
+        const persisted = await persistence.readMeta(`sync_engine_v45:${activeNamespace}`);
+        const entries: any[] = Array.isArray(persisted?.records) ? persisted.records : [];
+        return entries.map(([, v]: any) => v).filter((v: any) => v && !v.deletedAt);
+      },
+      verifyPersisted: (col: string, item: any, persistedRecords: any[]) => {
+        const dstCol = toDstCol(col);
+        const k = mapKeyFor(col, item.legacyId);
+        const expectedId = idMap[k];
+        return persistedRecords.some(
+          (r: any) =>
+            r.collection === dstCol &&
+            ((expectedId && r.recordId === expectedId) || r.payload?.legacy_id === item.legacyId)
+        );
+      },
       applyItem: async (col: string, item: any) => {
         const p = item.payload || {};
         if (col === 'babies') {
-          const newBabyUuid = mapUuid(item.legacyId);
+          const newBabyUuid = mapUuid('babies', item.legacyId);
           await syncEngine.mutateAndEnqueue({
             collection: 'babies',
             recordId: newBabyUuid,
@@ -691,16 +743,9 @@ export function App() {
           });
           return;
         }
-        const dstCol =
-          col === 'measures'
-            ? 'growth_measurements'
-            : col === 'appointments'
-              ? 'appointments'
-              : col === 'observations'
-                ? 'observations'
-                : 'care_records';
-        const newRecUuid = mapUuid(`${dstCol}:${item.legacyId}`);
-        const mappedBabyUuid = mapUuid(item.babyLegacyId || p.baby || '');
+        const dstCol = toDstCol(col);
+        const newRecUuid = mapUuid(col, item.legacyId);
+        const mappedBabyUuid = mapUuid('babies', item.babyLegacyId || p.baby || '');
         await syncEngine.mutateAndEnqueue({
           collection: dstCol,
           recordId: newRecUuid,
@@ -727,9 +772,13 @@ export function App() {
         });
       },
     });
-    if (report.reconciled) {
-      await persistence.writeMeta(checkpointKey, { completedKeys: [], idMap: {} });
-    }
+    // Preserve idMap durably so re-importing the same backup never creates duplicate UUIDs
+    await persistence.writeMeta(checkpointKey, {
+      completedKeys: report.completedKeys || [],
+      idMap,
+      lastReconciledAt: report.reconciled ? new Date().toISOString() : null,
+    });
+    syncUiFromEngine();
     if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
     return report;
   }

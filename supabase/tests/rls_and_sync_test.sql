@@ -350,13 +350,45 @@ BEGIN
   END IF;
 END $$;
 
--- TEST 19 (P0): Anonymous caller denied EXECUTE on RPCs
+-- TEST 19 (P0 / V4.9.1): Anonymous caller denied EXECUTE on all V4.8 & V4.9 RPCs
 RESET ROLE;
 SET LOCAL ROLE anon;
 DO $$
 BEGIN
-  PERFORM public.nurture_create_family('Anon Family');
-  RAISE EXCEPTION 'TEST 19 FAILED: anon executed nurture_create_family';
+  BEGIN
+    PERFORM public.nurture_create_family('Anon Family');
+    RAISE EXCEPTION 'TEST 19a FAILED: anon executed nurture_create_family';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.nurture_transfer_family_ownership('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222');
+    RAISE EXCEPTION 'TEST 19b FAILED: anon executed nurture_transfer_family_ownership';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.nurture_delete_family('11111111-1111-4111-8111-111111111111', 'X');
+    RAISE EXCEPTION 'TEST 19c FAILED: anon executed nurture_delete_family';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.nurture_accept_invitation('fakehash');
+    RAISE EXCEPTION 'TEST 19d FAILED: anon executed nurture_accept_invitation';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.nurture_assert_rate_limit('test', 5);
+    RAISE EXCEPTION 'TEST 19e FAILED: anon executed nurture_assert_rate_limit';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+
+-- TEST 20 (V4.9.1): Authenticated role denied internal-only helper nurture_assert_rate_limit
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM public.nurture_assert_rate_limit('test', 5);
+  RAISE EXCEPTION 'TEST 20 FAILED: authenticated executed internal nurture_assert_rate_limit';
 EXCEPTION WHEN insufficient_privilege THEN NULL;
 END $$;
 

@@ -509,13 +509,3 @@ GRANT EXECUTE ON FUNCTION public.nurture_remove_my_cloud_access() TO authenticat
 GRANT EXECUTE ON FUNCTION public.nurture_delete_my_account_data() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.nurture_push_sync_op(UUID, TEXT, UUID, BIGINT, TEXT, JSONB, TIMESTAMPTZ) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.nurture_pull_sync_events(UUID, BIGINT, INTEGER) TO authenticated;
-
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'nurture_transfer_family_ownership' AND pronamespace = 'public'::regnamespace) THEN
-    GRANT EXECUTE ON FUNCTION public.nurture_transfer_family_ownership(UUID, UUID) TO authenticated;
-  END IF;
-  IF EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'nurture_delete_family' AND pronamespace = 'public'::regnamespace) THEN
-    GRANT EXECUTE ON FUNCTION public.nurture_delete_family(UUID, TEXT) TO authenticated;
-  END IF;
-END $$;

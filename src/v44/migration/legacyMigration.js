@@ -505,15 +505,28 @@
 
     let importedCount = 0;
     let skippedResumedCount = 0;
+    let skippedExistingCount = 0;
     const failed = [];
     const appliedKeys = [];
 
     for (const { collection, item } of items) {
       const key = item.idempotencyKey;
-      if (checkpoint.has(key)) {
+      const alreadyPersisted =
+        typeof opts.isAlreadyPersisted === 'function'
+          ? Boolean(await opts.isAlreadyPersisted(collection, item))
+          : false;
+
+      if (alreadyPersisted) {
+        checkpoint.add(key);
+        skippedExistingCount++;
+        continue;
+      }
+
+      if (checkpoint.has(key) && typeof opts.isAlreadyPersisted !== 'function') {
         skippedResumedCount++;
         continue;
       }
+
       try {
         await opts.applyItem(collection, Domain.deepClone(item), { batchId });
         checkpoint.add(key);
@@ -528,13 +541,42 @@
     }
 
     const expectedTotal = items.length;
-    const reconciled = failed.length === 0 && importedCount + skippedResumedCount === expectedTotal;
+    let verifiedPersistedCount = 0;
+    const missingAfterImport = [];
+    const hasPersistedVerifier = typeof opts.verifyPersisted === 'function';
+
+    if (hasPersistedVerifier) {
+      const verifyCtx =
+        typeof opts.prepareVerification === 'function' ? await opts.prepareVerification() : undefined;
+      for (const { collection, item } of items) {
+        const present = Boolean(await opts.verifyPersisted(collection, item, verifyCtx));
+        if (present) {
+          verifiedPersistedCount++;
+        } else {
+          missingAfterImport.push({
+            collection,
+            legacyId: item.legacyId,
+            idempotencyKey: item.idempotencyKey,
+          });
+        }
+      }
+    } else {
+      verifiedPersistedCount = importedCount + skippedResumedCount + skippedExistingCount;
+    }
+
+    const reconciled = hasPersistedVerifier
+      ? failed.length === 0 && missingAfterImport.length === 0 && verifiedPersistedCount === expectedTotal
+      : failed.length === 0 && importedCount + skippedResumedCount + skippedExistingCount === expectedTotal;
 
     return {
       batchId,
       expectedTotal,
       importedCount,
       skippedResumedCount,
+      skippedExistingCount,
+      verifiedPersistedCount,
+      missingAfterImport,
+      reconciliationMode: hasPersistedVerifier ? 'persisted-store' : 'attempted-ops',
       failedCount: failed.length,
       failed,
       completedKeys: [...checkpoint],

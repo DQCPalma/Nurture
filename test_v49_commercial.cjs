@@ -149,6 +149,94 @@ async function run() {
     assert.equal(syncReloaded.getActiveRecords('care_records').length, 0);
   });
 
+  await test('Re-importing same backup twice creates zero duplicates and reconciles against actual persisted records', async () => {
+    const Persistence = require('./src/v44/persistence/localAdapter.js');
+    const IncrementalSync = require('./src/v44/sync/incrementalSync.js');
+    const store = Persistence.createMemoryAdapter();
+    const ns = 'acct:synth:fam:reimport';
+    const sync = IncrementalSync.createIncrementalSyncEngine({ persistence: store, namespace: ns });
+
+    const backup = {
+      version: 1,
+      active: 'b-synth-1',
+      theme: 'light',
+      babies: [{ id: 'b-synth-1', name: 'Eva', birth: '2026-09-01T08:00:00Z' }],
+      entries: [
+        { id: 'e-synth-1', baby: 'b-synth-1', type: 'feed', at: '2026-10-01T10:00:00Z', ml: 110 },
+        { id: 'e-synth-2', baby: 'b-synth-1', type: 'diaper', at: '2026-10-01T12:00:00Z', kind: 'wet' },
+      ],
+      measures: [],
+      appointments: [],
+      observations: [],
+      sleepTimers: {},
+    };
+    const preview = await LegacyMigration.previewLegacyMigration(backup, { defaultTimezone: 'UTC' });
+    assert.equal(preview.canMigrate, true);
+
+    const idMap = {};
+    let seq = 0;
+    const toDstCol = (col) => (col === 'babies' ? 'babies' : 'care_records');
+    const runOnce = async (completedKeys) =>
+      LegacyMigration.runResumableLegacyImport(preview, {
+        authorized: true,
+        completedKeys,
+        isAlreadyPersisted: (col, item) => {
+          const dst = toDstCol(col);
+          return sync.getActiveRecords(dst).some((r) => r.payload?.legacy_id === item.legacyId);
+        },
+        prepareVerification: async () => {
+          const persisted = await store.readMeta(`sync_engine_v45:${ns}`);
+          return (persisted?.records || []).map(([, v]) => v).filter((v) => v && !v.deletedAt);
+        },
+        verifyPersisted: (col, item, persistedRecords) => {
+          const dst = toDstCol(col);
+          return persistedRecords.some((r) => r.collection === dst && r.payload?.legacy_id === item.legacyId);
+        },
+        applyItem: async (col, item) => {
+          const dst = toDstCol(col);
+          const mapKey = `${dst}:${item.legacyId}`;
+          if (!idMap[mapKey]) idMap[mapKey] = `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`;
+          await sync.mutateAndEnqueue({
+            collection: dst,
+            recordId: idMap[mapKey],
+            action: 'upsert',
+            payload: { legacy_id: item.legacyId, name: item.name || '' },
+            idempotencyKey: item.idempotencyKey,
+          });
+        },
+      });
+
+    // First import: persists 3 records
+    const r1 = await runOnce([]);
+    assert.equal(r1.reconciled, true);
+    assert.equal(r1.reconciliationMode, 'persisted-store');
+    assert.equal(r1.importedCount, 3);
+    assert.equal(r1.verifiedPersistedCount, 3);
+    assert.equal(r1.missingAfterImport.length, 0);
+    assert.equal(sync.getActiveRecords('babies').length, 1);
+    assert.equal(sync.getActiveRecords('care_records').length, 2);
+
+    // Second import of the EXACT SAME backup with EMPTY checkpoint: MUST NOT duplicate
+    const r2 = await runOnce([]);
+    assert.equal(r2.reconciled, true);
+    assert.equal(r2.importedCount, 0);
+    assert.equal(r2.skippedExistingCount, 3);
+    assert.equal(r2.verifiedPersistedCount, 3);
+    assert.equal(sync.getActiveRecords('babies').length, 1);
+    assert.equal(sync.getActiveRecords('care_records').length, 2);
+
+    // Reconciliation MUST FAIL if applyItem does not actually persist records to durable storage
+    const broken = await LegacyMigration.runResumableLegacyImport(preview, {
+      authorized: true,
+      completedKeys: [],
+      applyItem: async () => { /* no-op: simulates lost write */ },
+      verifyPersisted: async () => false,
+    });
+    assert.equal(broken.reconciled, false);
+    assert.equal(broken.verifiedPersistedCount, 0);
+    assert.equal(broken.missingAfterImport.length, 3);
+  });
+
   await test('i18n dictionary covers pt-PT, en, es-ES and legal/distribution docs exist', async () => {
     const i18nSrc = fs.readFileSync(path.join(__dirname, 'app-v45/src/lib/i18n.ts'), 'utf8');
     assert.ok(i18nSrc.includes("'pt-PT':") && i18nSrc.includes('en:') && i18nSrc.includes("'es-ES':"));

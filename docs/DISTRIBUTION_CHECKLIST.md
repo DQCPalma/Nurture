@@ -5,7 +5,7 @@ Single canonical React/TypeScript/Vite app (`app-v45/dist`) across Web/PWA, Andr
 ## 1. Web & Installable PWA (Cloudflare Pages Free)
 - [x] `manifest.webmanifest`, brand icons (`192`, `512`), `precache-manifest.json`, safe offline `sw.js` (zero API/auth caching, Cloudflare Pages non-redirected `./` fallback).
 - [x] Security headers & CSP in `app-v45/public/_headers`.
-- [ ] CTO approval to apply `202612100006_v49_commercial_readiness.sql` on `nurture-beta` and promote branch.
+- [ ] CTO approval to apply `202612100008_v49_commercial_readiness.sql` + `202612100009_v49_authz_grants.sql` on `nurture-beta` (after already-applied `202612100007_v482_authz_null_hardening.sql`) and promote branch.
 
 ## 2. Android (Capacitor — `native/mobile/`)
 - [x] App ID preserved (`io.github.dqcpalma.nurture` / legacy signing key outside repo).
