@@ -100,9 +100,8 @@ BEGIN
     RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
   END IF;
 
-  UPDATE public.family_memberships
-  SET status = 'revoked', updated_at = now()
-  WHERE user_id = v_uid AND status = 'active';
+  DELETE FROM public.family_memberships
+  WHERE user_id = v_uid;
   GET DIAGNOSTICS v_revoked = ROW_COUNT;
 
   DELETE FROM public.sync_metadata WHERE user_id = v_uid;
