@@ -32,6 +32,10 @@ declare module '@www/intelligence.js' {
   const Intelligence: any;
   export default Intelligence;
 }
+declare module '@www/extended.js' {
+  const Extended: any;
+  export default Extended;
+}
 declare module '@www/report.js' {
   const Report: any;
   export default Report;

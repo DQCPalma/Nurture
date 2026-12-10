@@ -3,6 +3,7 @@ import DocImport from '@www/docimport.js';
 import Knowledge from '@www/knowledge.js';
 import FCVault from '@www/vault42.js';
 import Intelligence from '@www/intelligence.js';
+import Extended from '@www/extended.js';
 import LegacyMigration from '@v44/migration/legacyMigration.js';
 import Platform from '@v44/platform/adapters.js';
 import type { BabyProfile, CareRecordItem } from '../types';
@@ -122,7 +123,8 @@ export async function exportCsvRecords(
   activeBabyId: string,
   daysBack: number | null
 ) {
-  (globalThis as any).BCI31 = Intelligence;
+  (globalThis as any).BCI = Intelligence;
+  (globalThis as any).BCI31 = Extended;
   const legacy = toLegacyState(babies, records, activeBabyId, 'light', {});
   const to = localDateKey(new Date());
   const from = daysBack ? localDateKey(new Date(Date.now() - (daysBack - 1) * 86400000)) : '2000-01-01';
@@ -152,7 +154,8 @@ export async function exportPremiumPdf(
   }
   if (!(window as any).jspdf?.jsPDF) throw new Error('Motor PDF indisponível neste ambiente.');
 
-  (globalThis as any).BCI31 = Intelligence;
+  (globalThis as any).BCI = Intelligence;
+  (globalThis as any).BCI31 = Extended;
   const legacy = toLegacyState(babies, records, activeBabyId, 'light', {});
   const to = localDateKey(new Date());
   const from = daysBack ? localDateKey(new Date(Date.now() - (daysBack - 1) * 86400000)) : '2000-01-01';

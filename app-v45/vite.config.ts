@@ -40,7 +40,7 @@ export default defineConfig({
   },
   build: {
     commonjsOptions: {
-      include: [/src[\\/]v44/, /www[\\/](intelligence|report|docimport|knowledge|vault42)\.js/, /node_modules/],
+      include: [/src[\\/]v44/, /www[\\/](intelligence|extended|report|docimport|knowledge|vault42)\.js/, /node_modules/],
     },
   },
 });
