@@ -1,0 +1,12 @@
+project_id = "nurture-beta"
+
+[auth]
+site_url = "https://nurture-beta.pages.dev"
+additional_redirect_urls = [
+  "https://nurture-beta.pages.dev",
+  "https://nurture-beta.pages.dev/**"
+]
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true

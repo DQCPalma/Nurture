@@ -32,3 +32,110 @@ jobs:
           node test_docimport.cjs
           node test_updates.cjs
           node test_report.cjs
+          node test_v44_migration.cjs
+          node test_v45_sync.cjs
+          node test_v451_integration.cjs
+          node test_v46_ux_integrity.cjs
+          node test_v47_universal.cjs
+          node test_v48_beta.cjs
+          node test_v49_commercial.cjs
+          node test_v50_commercial.cjs
+
+  v45-postgres-rls:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: testpassword
+          POSTGRES_DB: nurture_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Execute V4.4/V4.5 migrations and real PostgreSQL RLS + sync tests
+        env:
+          PGPASSWORD: testpassword
+        run: |
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/tests/ci_bootstrap_auth.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090001_v44_foundation_schema.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090002_v44_rls_policies.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090003_v44_incremental_sync.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100001_v45_sync_security_hardening.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100002_v451_enforce_rpc_only_writes.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100003_v48_private_beta_gate.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100004_v481_fail_closed_beta_security.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100005_v481_authenticated_select_grants.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100007_v482_authz_null_hardening.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100008_v49_commercial_readiness.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100009_v49_authz_grants.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100010_v50_commercial_edition.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/tests/rls_and_sync_test.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/tests/v50_account_push_test.sql
+
+      - name: Restore synthetic PostgreSQL into a fresh database
+        env:
+          PGPASSWORD: testpassword
+          PGHOST: localhost
+          PGUSER: postgres
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          # Commit the synthetic fixture only in a dedicated clone on this disposable CI service.
+          createdb -T nurture_test nurture_drill_source
+          sed 's/^ROLLBACK;$/COMMIT;/' supabase/tests/v50_account_push_test.sql |
+            psql -d nurture_drill_source -v ON_ERROR_STOP=1 > /dev/null
+          docker exec "$POSTGRES_CONTAINER" pg_dump --username=postgres --format=custom nurture_drill_source > "$RUNNER_TEMP/nurture-drill.dump"
+          createdb nurture_drill_restored
+          docker exec -i "$POSTGRES_CONTAINER" pg_restore --username=postgres --exit-on-error --dbname=nurture_drill_restored < "$RUNNER_TEMP/nurture-drill.dump"
+          for db in nurture_drill_source nurture_drill_restored; do
+            psql -d "$db" -At -v ON_ERROR_STOP=1 -f supabase/tests/recovery_fingerprint.sql > "$RUNNER_TEMP/$db.fingerprint"
+          done
+          diff -u "$RUNNER_TEMP/nurture_drill_source.fingerprint" "$RUNNER_TEMP/nurture_drill_restored.fingerprint"
+
+  edge-runtime-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.9
+      - run: deno check supabase/functions/send-push/index.ts supabase/functions/delete-account/index.ts
+      - run: deno test --allow-net=127.0.0.1 --allow-env supabase/tests/edge_runtime_test.ts
+      - name: Smoke-test entrypoints in the Supabase Edge Runtime container
+        run: |
+          set -euo pipefail
+          for fn in send-push delete-account; do
+            docker run --detach --name "nurture-$fn" --publish 127.0.0.1:9000:9000 \
+              --volume "$PWD/supabase/functions:/functions:ro" supabase/edge-runtime:v1.79.2 \
+              start --main-service "/functions/$fn"
+            trap 'docker logs "nurture-$fn"; docker rm -f "nurture-$fn"' EXIT
+            curl --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 \
+              --silent --show-error --output /dev/null http://127.0.0.1:9000/
+            if [[ "$fn" == send-push ]]; then
+              test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:9000/)" = 401
+            else
+              test "$(curl -sS -o /dev/null -w '%{http_code}' -X OPTIONS http://127.0.0.1:9000/)" = 200
+            fi
+            docker rm -f "nurture-$fn"
+            trap - EXIT
+          done
+
+  v45-shell-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Type-check and build V4.5 React/TS/Vite shell
+        working-directory: app-v45
+        run: |
+          npm install
+          npm run build

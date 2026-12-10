@@ -42,6 +42,8 @@ GoogleService-Info.plist
 *.log
 .DS_Store
 demo/dist/
+app-v45/dist/
+supabase/.temp/
 releases/
 build/
 

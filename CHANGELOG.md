@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.0.1
+
+- Keeps the V4.9.2 local-data hotfix. Existing outboxes are preserved and prior device-wipe operations are excluded from remote sync.
+- Restricts Web Push endpoints and family event contents, claims reminders before delivery and checks current recipient access.
+- Serializes account deletion, checkpoints database work and verifies lost-response retries.
+- Checks migrated content against actual family rows. Adds a synthetic PostgreSQL restore drill and Edge Runtime checks.
+- Translates additional backup, privacy and notification controls in Portuguese, English and Spanish.
+
+## 5.0.0-rc.1 — Commercial Edition (not deployed)
+- Server-side account deletion: Edge Function `delete-account` + atomic `nurture_admin_purge_account_data` (migration 0010); re-authentication, confirmation, idempotency, rate limit, sole-owner protection, retry-safe; client scope explanation and local cache purge.
+- Standards-based Web Push boundaries: per-device subscriptions, delivery ledger (scheduled/delivered/acknowledged/expired/failed), time-zone quiet hours, dedupe, invalid-subscription cleanup, generic payloads, `send-push` dispatcher, SW push handlers. Physical-device delivery NOT verified.
+- Encrypted backup tool with integrity manifest and isolated SQLite restore + reconciliation (`tools/backup`).
+- Fix: "Delete local data" no longer queues sync deletes that could erase shared family records.
+- UX: What's New, version card, JSON data export, accessibility (skip link, focus, reduced motion), desktop grid, 70+ strings now translated PT/EN/ES.
+- Product Intelligence contracts (evidence, age, non-diagnostic guards); store listing/privacy drafts; sanitised live acceptance scripts; docs/TESTING.md.
+
 ## 4.3.1 — Git baseline / Nurture branding
 - Imported the complete V4.3.1 code and historical technical docs.
 - Changed visible product name and app metadata to Nurture; preserved compatibility identifiers.
@@ -77,3 +93,10 @@ Earlier release notes: V41.md, V42.md, V43.md, HOTFIX_V431.md.
 - Windows: an expired family session showed "Offline" and "Sincronizar" did nothing. Errors thrown across Electron's contextBridge lose `status`, so the 401 was read as a network failure and the "Reentrar" button never appeared. `FCTransport.call` now returns the raw result and the app builds the error itself, so it shows "Sessão expirada" and "Reentrar".
 - `Instalar_Privado_V43.ps1 -AutoStart` now starts the server with no console window (`wscript` + `hidden.vbs` + `server.cmd`, log `server.log` next to the database). Previously, closing the visible console stopped the server, and the apps stayed on old data with "Offline".
 - 5-minute watchdog trigger (`MultipleInstances IgnoreNew`): restarts the server only if it has stopped.
+
+## 4.4.0-foundation (draft) — Commercial Cloud Foundation & Safe Legacy Migration
+- **Supabase / PostgreSQL migrations (`supabase/migrations/`):** schema for `profiles`, `families`, `family_memberships`, `caregiver_invitations`, `babies`, `care_records`, `growth_measurements`, `appointments`, `observations`, and `sync_metadata`; strict family-isolated RLS with `FORCE ROW LEVEL SECURITY` and anti-privilege-escalation trigger; incremental sync RPCs (`nurture_pull_changes`, `nurture_upsert_care_record`) supporting stable IDs, revisions, tombstones, and idempotency keys.
+- **Executable RLS SQL tests (`supabase/tests/rls_and_sync_test.sql`):** synthetic tests for family isolation, anti-escalation, read-only viewer, cross-family baby rejection, idempotency, and tombstones (prepared for PostgreSQL/Supabase; not executed locally without `psql`).
+- **Safe legacy migration (`src/v44/migration/legacyMigration.js`):** read-only preview for plain JSON and encrypted `FCVault` backups; preserves all IDs, raw timestamps, categories, and payloads; never auto-merges babies by name or drops shared-timestamp records; flags missing/ambiguous timezones and invalid/duplicate IDs; blocks upload without explicit authorization.
+- **Modular frontend boundaries (`src/v44/`):** decoupled domain, migration, local persistence (IndexedDB + legacy `localStorage`), auth, and incremental sync modules; preserves Nurture Light + Orbit Dark and leaves V4.3.11 `www/` and private server untouched.
+- **Interactive demo (`demo/v44-foundation.html` → `demo/dist/v44/`):** 100% synthetic browser demo distinguishing functional local migration/sync engines from simulated Zero-Setup cloud auth/transport.
