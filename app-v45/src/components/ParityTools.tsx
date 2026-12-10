@@ -99,7 +99,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
     if (!activeBaby) return;
     try {
       await exportPremiumPdf(babies, records, activeBaby.id, reportDays);
-      onToast('Relatório PDF exportado.');
+      onToast(t('parity_pdf_done'));
     } catch (err) {
       setToolMsg(err instanceof Error ? err.message : 'Erro ao gerar PDF.');
     }
@@ -123,7 +123,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
         `Pré-visualização: ${prev.counts.babies} bebé(s), ${prev.counts.totalRecords} registo(s), ${prev.blockingIssues.length} pendência(s) por resolver.`
       );
     } catch (err) {
-      setToolMsg(err instanceof Error ? err.message : 'Backup inválido ou palavra-passe incorreta.');
+      setToolMsg(err instanceof Error ? err.message : t('parity_import_error'));
     }
   }
 
@@ -162,7 +162,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
       setDocResult(parseLocalDocument(text, activeBaby));
       onToast(`Documento lido localmente (${engine}). Revê antes de aplicar.`);
     } catch (err) {
-      setToolMsg(err instanceof Error ? err.message : 'Não foi possível ler o ficheiro localmente.');
+      setToolMsg(err instanceof Error ? err.message : t('parity_doc_error'));
     } finally {
       setDocBusy(false);
     }
@@ -195,9 +195,9 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
           </button>
         </div>
         <div className="field">
-          <label htmlFor="v-pass">Palavra-passe para backup encriptado (FCVault AES-256-GCM, mín. 12 caracteres)</label>
+          <label htmlFor="v-pass">{t('parity_vault_password')}</label>
           <div className="row">
-            <input id="v-pass" type="password" value={vaultPass} onChange={(e) => setVaultPass(e.target.value)} placeholder="Mínimo 12 caracteres" style={{ flex: 1 }} />
+            <input id="v-pass" type="password" value={vaultPass} onChange={(e) => setVaultPass(e.target.value)} placeholder={t('parity_min_password')} style={{ flex: 1 }} />
             <button
               type="button"
               className="btn"
@@ -236,12 +236,12 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             type="password"
             value={importPass}
             onChange={(e) => setImportPass(e.target.value)}
-            placeholder="Palavra-passe (só se for .fcbackup encriptado)"
+            placeholder={t('parity_import_password')}
             style={{ marginTop: 6 }}
           />
           <div className="row" style={{ marginTop: 8 }}>
             <button type="button" className="btn" disabled={!importText} onClick={() => runPreviewWithResolutions(resolutionState)}>
-              Pré-visualizar migração
+              {t('parity_import_preview')}
             </button>
           </div>
 
@@ -265,7 +265,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                         {(w.code === 'MISSING_TIMEZONE' || w.code === 'AMBIGUOUS_OR_MISSING_TZ') && (
                           <input
                             type="text"
-                            placeholder="Fuso horário (ex.: Europe/Lisbon ou +00:00)"
+                            placeholder={t('parity_import_zone')}
                             value={resolutionState.timezoneMap[w.key] || ''}
                             onChange={(e) => applyResolutionField('timezoneMap', w.key, e.target.value)}
                           />
@@ -273,7 +273,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                         {(w.code === 'DUPLICATE_ID' || w.code === 'INVALID_ID') && (
                           <input
                             type="text"
-                            placeholder="Novo ID único (ex.: rec_fixed_1)"
+                            placeholder={t('parity_import_id')}
                             value={resolutionState.rekeyIds[w.key] || ''}
                             onChange={(e) => applyResolutionField('rekeyIds', w.key, e.target.value)}
                           />
@@ -281,7 +281,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                         {w.code === 'ORPHAN_BABY_REF' && (
                           <input
                             type="text"
-                            placeholder="ID de bebé existente para associar"
+                            placeholder={t('parity_import_baby')}
                             value={resolutionState.reassignOrphanBaby[w.key] || ''}
                             onChange={(e) => applyResolutionField('reassignOrphanBaby', w.key, e.target.value)}
                           />
@@ -320,7 +320,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
 
               <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input type="checkbox" style={{ width: 'auto' }} checked={authorizeImport} onChange={(e) => setAuthorizeImport(e.target.checked)} />
-                Autorizo explicitamente importar estes registos (o ficheiro original nunca é alterado).
+                {t('parity_import_permission')}
               </label>
               <button
                 type="button"
@@ -329,7 +329,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                 disabled={!authorizeImport || importPreview.requiresResolution}
                 onClick={handleExecuteImport}
               >
-                Importar agora (retomável)
+                {t('parity_import_now')}
               </button>
             </div>
           )}
@@ -345,7 +345,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
       <section className="card">
         <h2 className="card-title" style={{ marginBottom: 8 }}>{t('parity_doc_title')}</h2>
         <p className="muted" style={{ marginTop: 0 }}>
-          Extração e análise 100% locais no teu dispositivo. Nunca envia ficheiros para a internet nem altera o plano clínico automaticamente.
+          {t('parity_doc_privacy')}
         </p>
         <div className="field">
           <input
@@ -363,7 +363,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             rows={3}
             value={docText}
             onChange={(e) => setDocText(e.target.value)}
-            placeholder="Ou cola aqui notas de diário / texto clínico…"
+            placeholder={t('parity_doc_placeholder')}
           />
         </div>
         <div className="row">
@@ -373,7 +373,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             disabled={!docText.trim() || docBusy}
             onClick={() => setDocResult(parseLocalDocument(docText, activeBaby))}
           >
-            {docBusy ? 'A ler ficheiro localmente…' : t('parity_doc_analyze')}
+            {docBusy ? t('parity_doc_loading') : t('parity_doc_analyze')}
           </button>
         </div>
         {docResult && (
@@ -407,12 +407,12 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
         <div className="field" style={{ display: 'grid', gap: 6 }}>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <input type="checkbox" style={{ width: 'auto' }} checked={notifPrefs.enabled} onChange={(e) => setNotifPrefs({ ...notifPrefs, enabled: e.target.checked })} />
-            Ativar preferências de lembretes neste dispositivo (payloads genéricos, sem dados do bebé)
+            {t('parity_reminder_enable')}
           </label>
           <div className="row">
             <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input type="checkbox" style={{ width: 'auto' }} checked={notifPrefs.caregiverUpdates} onChange={(e) => setNotifPrefs({ ...notifPrefs, caregiverUpdates: e.target.checked })} />
-              Família
+              {t('parity_reminder_family')}
             </label>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input type="checkbox" style={{ width: 'auto' }} checked={notifPrefs.feedReminders} onChange={(e) => setNotifPrefs({ ...notifPrefs, feedReminders: e.target.checked })} />
@@ -428,7 +428,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             </label>
           </div>
           <div className="row">
-            <label style={{ fontSize: 12 }}>Silêncio:
+            <label style={{ fontSize: 12 }}>{t('parity_reminder_quiet')}
               <input type="number" min={0} max={23} style={{ width: 64, marginLeft: 6 }} value={notifPrefs.quietStartHour ?? 22} onChange={(e) => setNotifPrefs({ ...notifPrefs, quietStartHour: Number(e.target.value) })} />
               –
               <input type="number" min={0} max={23} style={{ width: 64, marginLeft: 4 }} value={notifPrefs.quietEndHour ?? 7} onChange={(e) => setNotifPrefs({ ...notifPrefs, quietEndHour: Number(e.target.value) })} /> h
@@ -438,7 +438,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
               className="btn"
               onClick={() => {
                 try { localStorage.setItem('nurture-notif-prefs', JSON.stringify(notifPrefs)); } catch {}
-                onToast('Preferências de notificação guardadas neste dispositivo.');
+                onToast(t('parity_reminder_saved'));
               }}
             >
               {t('pt_save_prefs')}
@@ -446,23 +446,23 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
           </div>
         </div>
         <div className="row" style={{ marginBottom: 8 }}>
-          <button type="button" className="btn" disabled={!appointments.length} onClick={() => exportCalendarIcs(appointments, activeBaby?.name || 'bebe').then(() => onToast('Calendário (.ics) exportado.'))}>
-            Exportar calendário (.ics)
+          <button type="button" className="btn" disabled={!appointments.length} onClick={() => exportCalendarIcs(appointments, activeBaby?.name || 'bebe').then(() => onToast(t('parity_calendar_done')))}>
+            {t('parity_calendar_export')}
           </button>
           <button
             type="button"
             className="btn"
             onClick={async () => {
               const res = await Platform.scheduleLocalNotification({
-                title: 'Nurture · Aviso de teste',
+                title: t('parity_test_push_title'),
                 body: t('parity_test_push_body'),
               });
               if (res.deliveryMode === 'scheduled-native') {
                 onToast(t('parity_test_push_native'));
               } else if (res.deliveryMode === 'immediate-browser-preview') {
-                onToast('Aviso imediato do navegador mostrado (não agenda alarmes futuros).');
+                onToast(t('parity_test_push_immediate'));
               } else {
-                onToast('Permissão de notificações não concedida.');
+                onToast(t('parity_test_push_denied'));
               }
             }}
           >
@@ -471,7 +471,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
         </div>
         <p className="muted" style={{ margin: 0 }}>
           Notificações push familiares: <strong>não ativas nesta beta</strong> ({pushCaps.liveDeliveryVerified ? 'verificado' : 'em validação'}).
-          No navegador, os avisos são apenas imediatos — mantém sempre um alarme independente para as tomas.
+          {t('parity_independent_alarm')}
         </p>
       </section>
 
@@ -483,7 +483,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             type="text"
             value={knowledgeQuery}
             onChange={(e) => setKnowledgeQuery(e.target.value)}
-            placeholder="Pesquisar (ex.: sono, fraldas, febre, leite…)"
+            placeholder={t('parity_guide_search')}
           />
         </div>
         <ul className="timeline">
@@ -506,18 +506,18 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
         </div>
         <p className="muted" style={{ marginTop: 0 }}>
           Edição gratuita ({entitlements.paymentsEnabled ? 'pago' : 'sem pagamentos'} · IA externa desativada). Consentimento: <code>v4.9-draft-1</code> (pendente revisão jurídica).{' '}
-          <a href="../privacy/" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Política de privacidade</a>.
+          <a href="../privacy/" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>{t('parity_privacy_link')}</a>.
         </p>
         <div className="row" style={{ marginBottom: 10 }}>
           <select
-            aria-label="Retenção de dados"
+            aria-label={t('parity_retention_label')}
             style={{ maxWidth: 220 }}
             value={retentionDays}
             onChange={(e) => setRetentionDays(e.target.value)}
           >
-            <option value="">Retenção: Sem limite automático</option>
-            <option value="365">Retenção: 365 dias</option>
-            <option value="730">Retenção: 730 dias</option>
+            <option value="">{t('parity_retention_none')}</option>
+            <option value="365">{t('parity_retention_365')}</option>
+            <option value="730">{t('parity_retention_730')}</option>
           </select>
           <button
             type="button"
@@ -528,7 +528,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                 retentionDays: retentionDays ? Number(retentionDays) : null,
                 consentVersion: 'v4.9-draft-1',
               });
-              onToast('Preferências de privacidade guardadas.');
+              onToast(t('parity_privacy_saved'));
             }}
           >
             {t('pt_save_prefs')}
@@ -536,20 +536,20 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
         </div>
         <div className="row" style={{ marginBottom: 10 }}>
           {installPrompt && (
-            <button type="button" className="btn primary" onClick={async () => { await installPrompt.prompt(); onToast('Instalação iniciada.'); }}>
+            <button type="button" className="btn primary" onClick={async () => { await installPrompt.prompt(); onToast(t('parity_install_started')); }}>
               {t('parity_install_button')}
             </button>
           )}
           {swUpdateReady && (
             <button type="button" className="btn primary" onClick={onApplySwUpdate}>
-              Atualizar para nova versão
+              {t('parity_update_button')}
             </button>
           )}
           <button
             type="button"
             className="btn danger"
             onClick={async () => {
-              if (!window.confirm('Eliminar todos os dados locais guardados neste dispositivo? Faz primeiro uma cópia de segurança se precisares.')) return;
+              if (!window.confirm(t('parity_clear_confirm'))) return;
               try {
                 await onClearLocalDeviceData();
                 onToast(t('parity_clear_done'));
@@ -565,12 +565,12 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
               type="button"
               className="btn danger"
               onClick={async () => {
-                if (!window.confirm('Remover o teu acesso familiar, perfil e metadados de sincronização na cloud? (Não elimina a conta de login Auth; bloqueado se fores o único proprietário de uma família.)')) return;
+                if (!window.confirm(t('parity_cloud_remove_confirm'))) return;
                 try {
                   await onDeleteCloudAccountData();
                   onToast(t('parity_cloud_remove_done'));
                 } catch (err) {
-                  setToolMsg(err instanceof Error ? err.message : 'Transfere a propriedade da família antes de remover o acesso.');
+                  setToolMsg(err instanceof Error ? err.message : t('parity_cloud_remove_error'));
                 }
               }}
             >

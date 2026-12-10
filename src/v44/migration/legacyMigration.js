@@ -592,7 +592,7 @@
       ? Date.parse(stored) === Date.parse(expected)
       : stored == null;
     if (collection === 'babies') {
-      return row.name === (item.name || payload.name || 'Beb?') &&
+      return row.name === (item.name || payload.name || 'Bebé') &&
         row.birth_raw === (item.birthRaw || payload.birth || '') &&
         sameTimestamp(row.birth_at, item.birthIso) &&
         row.sex === (payload.sex || 'X') && row.gestation === (payload.gestation || '') &&

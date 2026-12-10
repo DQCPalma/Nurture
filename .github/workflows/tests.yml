@@ -115,7 +115,7 @@ jobs:
               --volume "$PWD/supabase/functions:/functions:ro" supabase/edge-runtime:v1.79.2 \
               start --main-service "/functions/$fn"
             trap 'docker logs "nurture-$fn"; docker rm -f "nurture-$fn"' EXIT
-            curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 5 \
+            curl --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 \
               --silent --show-error --output /dev/null http://127.0.0.1:9000/
             if [[ "$fn" == send-push ]]; then
               test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:9000/)" = 401

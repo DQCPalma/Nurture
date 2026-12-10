@@ -362,9 +362,9 @@ export function App() {
         if (redirect.type === 'recovery') {
           setNeedsRecoveryPassword(true);
           setNav('more');
-          setCloudMessage('Define uma nova palavra-passe para concluir a recuperação.');
+          setCloudMessage(t('auth_recover'));
         } else {
-          setCloudMessage('Email confirmado e sessão iniciada.');
+          setCloudMessage(t('auth_confirmed'));
         }
       }
 
@@ -387,7 +387,7 @@ export function App() {
                 setAcceptCode('');
                 setSelectedFamilyId(joined.family_id);
                 await cloud.setSelectedFamily(joined.family_id, uid);
-                setCloudMessage('Convite aceite automaticamente! A sincronizar registos…');
+                setCloudMessage(t('invite_auto'));
               }
             } catch {
               // Keep code visible in #m-acc so user can retry or inspect error
@@ -508,7 +508,7 @@ export function App() {
           await syncEngine.purgeNamespaceCache().catch(() => {});
           setSelectedFamilyId(null);
           if (userId) await cloud.setSelectedFamily(null, userId).catch(() => {});
-          setCloudMessage('O teu acesso a esta família foi revogado. Os dados em cache local foram limpos.');
+          setCloudMessage(t('family_revoked'));
         }
         setSyncSnap(syncEngine.getSnapshot());
       },
@@ -844,23 +844,23 @@ export function App() {
 
   async function handleCloudAuth(mode: 'signup' | 'signin' | 'recover') {
     if (demoMode) {
-      setCloudMessage('Modo Demo: conta cloud simulada localmente. Desativa o modo Demo para usar uma conta real.');
+      setCloudMessage(t('auth_demo'));
       return;
     }
     if (!cloud.isConfigured()) {
-      setCloudMessage('A partilha familiar na cloud não está ativa neste ambiente. Os dados permanecem seguros neste dispositivo.');
+      setCloudMessage(t('auth_unconfigured'));
       return;
     }
     try {
       if (mode === 'recover') {
         await cloud.recoverPassword(email, typeof window !== 'undefined' ? window.location.origin : undefined);
-        setCloudMessage('Enviámos um email para recuperares o acesso.');
+        setCloudMessage(t('auth_recovery_sent'));
         return;
       }
       if (mode === 'signup') {
         const res = await cloud.signUp(email, password);
         if (res.needsEmailConfirmation) {
-          setCloudMessage('Conta criada! Confirma o teu email pelo link enviado antes de entrar.');
+          setCloudMessage(t('auth_confirm_email'));
           return;
         }
       } else {
@@ -883,7 +883,7 @@ export function App() {
           setFamilies(listAfter);
           setSelectedFamilyId(joined.family_id);
           await cloud.setSelectedFamily(joined.family_id, uid);
-          setCloudMessage('Sessão iniciada e convite familiar aceite! A sincronizar…');
+          setCloudMessage(t('auth_invite_joined'));
           return;
         } catch {
           // Continue to list existing families; user can retry invite code manually
@@ -897,13 +897,13 @@ export function App() {
         const chosen = savedFam && list.some((f: FamilySummary) => f.family_id === savedFam) ? savedFam : list[0].family_id;
         setSelectedFamilyId(chosen);
         await cloud.setSelectedFamily(chosen, uid);
-        setCloudMessage('Sessão iniciada. Os registos locais anteriores só são enviados se autorizares.');
+        setCloudMessage(t('auth_transfer'));
       } else {
         setSelectedFamilyId(null);
         setCloudMessage('Sessão iniciada! Escolhe "Criar nova família" ou "Juntar-me com convite".');
       }
     } catch (err) {
-      setCloudMessage(err instanceof Error ? err.message : 'Não foi possível iniciar sessão.');
+      setCloudMessage(err instanceof Error ? err.message : t('auth_signin_failed'));
     }
   }
 
@@ -913,22 +913,29 @@ export function App() {
       autoSyncRef.current = null;
     }
     if (!demoMode && userId && 'serviceWorker' in navigator) {
-      const registration = await navigator.serviceWorker.getRegistration().catch(() => undefined);
-      const subscription = await registration?.pushManager?.getSubscription().catch(() => null);
-      const unsubscribed = await subscription?.unsubscribe().catch(() => false);
+      let pushDisabled = false;
+      try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager?.getSubscription();
+        pushDisabled = !subscription || await subscription.unsubscribe();
+      } catch {
+        // The server-side revocation is still attempted when the browser is unavailable.
+      }
       try {
         await cloud.removePushSubscription(WebPush.getOrCreateDeviceId(localStorage));
       } catch (error) {
-        if (subscription && !unsubscribed) throw error;
+        if (!pushDisabled) throw error;
       }
     }
-    await cloud.signOut();
+    await cloud.signOut().catch(() => {
+      // The adapter clears the local session even when remote logout fails.
+    });
     setUserId(null);
     setUserEmail('');
     setFamilies([]);
     setSelectedFamilyId(null);
     setAuthorizeTransfer(false);
-    setCloudMessage('Sessão terminada. Voltaste ao modo só neste dispositivo.');
+    setCloudMessage(t('auth_signed_out'));
   }
 
   async function handleAuthorizeLocalTransfer() {
@@ -1400,7 +1407,7 @@ export function App() {
                         await cloud.updatePassword(newPassword);
                         setNeedsRecoveryPassword(false);
                         setNewPassword('');
-                        setCloudMessage('Palavra-passe atualizada.');
+                        setCloudMessage(t('auth_password_saved'));
                       }}
                       className="row"
                       style={{ marginBottom: 12 }}
@@ -1477,9 +1484,9 @@ export function App() {
                                   setSelectedFamilyId(fid);
                                   await cloud.setSelectedFamily(fid, userId);
                                   setNewFamilyName('');
-                                  setCloudMessage('Família criada! Agora podes convidar outro cuidador.');
+                                  setCloudMessage(t('family_created'));
                                 } catch (err) {
-                                  setCloudMessage(err instanceof Error ? err.message : 'Não foi possível criar a família.');
+                                  setCloudMessage(err instanceof Error ? err.message : t('family_create_failed'));
                                 }
                               }}
                             >
@@ -1513,9 +1520,9 @@ export function App() {
                               try {
                                 const { inviteToken } = await cloud.createInvitation(selectedFamilyId, inviteEmail, 'caregiver', 72);
                                 setInviteCodeOut(inviteToken);
-                                setCloudMessage('Convite único criado (válido 72 h).');
+                                setCloudMessage(t('family_invite_ready'));
                               } catch (err) {
-                                setCloudMessage(err instanceof Error ? err.message : 'Não foi possível criar o convite.');
+                                setCloudMessage(err instanceof Error ? err.message : t('family_invite_failed'));
                               }
                             }}
                           >
@@ -1531,7 +1538,7 @@ export function App() {
                               onClick={() => {
                                 // Use URL hash fragment (#invite=...) so tokens are never sent to servers or Referer logs
                                 const link = `${window.location.origin}${window.location.pathname}#invite=${encodeURIComponent(inviteCodeOut)}`;
-                                navigator.clipboard?.writeText(link).then(() => showToast('Link de convite copiado.')).catch(() => {});
+                                navigator.clipboard?.writeText(link).then(() => showToast(t('family_invite_copied'))).catch(() => {});
                               }}
                             >
                               {t('copy_invite_link')}
@@ -1570,9 +1577,9 @@ export function App() {
                                         onClick={async () => {
                                           try {
                                             await cloud.transferFamilyOwnership(selectedFamilyId, m.user_id);
-                                            setCloudMessage('Propriedade transferida.');
+                                            setCloudMessage(t('family_transferred'));
                                           } catch (err) {
-                                            setCloudMessage(err instanceof Error ? err.message : 'Erro ao transferir.');
+                                            setCloudMessage(err instanceof Error ? err.message : t('family_transfer_failed'));
                                           }
                                         }}
                                       >
@@ -1584,9 +1591,9 @@ export function App() {
                                         onClick={async () => {
                                           try {
                                             await cloud.revokeMembership(selectedFamilyId, m.user_id);
-                                            setCloudMessage('Acesso revogado.');
+                                            setCloudMessage(t('family_access_revoked'));
                                           } catch (err) {
-                                            setCloudMessage(err instanceof Error ? err.message : 'Erro ao revogar.');
+                                            setCloudMessage(err instanceof Error ? err.message : t('family_revoke_failed'));
                                           }
                                         }}
                                       >
@@ -1616,9 +1623,9 @@ export function App() {
                                   setSelectedFamilyId(null);
                                   setFamilies((prev) => prev.filter((f) => f.family_id !== selectedFamilyId));
                                   setDeleteFamilyConfirm('');
-                                  setCloudMessage('Família eliminada permanentemente.');
+                                  setCloudMessage(t('family_deleted'));
                                 } catch (err) {
-                                  setCloudMessage(err instanceof Error ? err.message : 'Nome incorreto ou sem permissão.');
+                                  setCloudMessage(err instanceof Error ? err.message : t('family_delete_failed'));
                                 }
                               }}
                             >
@@ -1643,9 +1650,9 @@ export function App() {
                                 setSelectedFamilyId(res.family_id);
                                 await cloud.setSelectedFamily(res.family_id, userId);
                                 setAcceptCode('');
-                                setCloudMessage('Juntaste-te à família!');
+                                setCloudMessage(t('family_joined'));
                               } catch (err) {
-                                setCloudMessage(err instanceof Error ? err.message : 'Código inválido ou expirado.');
+                                setCloudMessage(err instanceof Error ? err.message : t('family_join_failed'));
                               }
                             }}
                           >

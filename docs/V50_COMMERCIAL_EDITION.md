@@ -132,7 +132,8 @@ Actions (`v45-postgres-rls`).
 4. Generate VAPID keys (`npx web-push generate-vapid-keys`). Set the Edge secrets `VAPID_PUBLIC_KEY`,
    `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` and `NURTURE_DISPATCH_SECRET` (≥ 32 random chars), then
    `supabase functions deploy send-push --no-verify-jwt`.
-5. Database Webhook (free): `care_records` INSERT/UPDATE → `send-push`, with header `x-nurture-dispatch-secret`.
+5. Configure a trusted producer to send only `{ "mode": "family_update", "familyId": "...", "actorUserId": "..." }`
+   to `send-push` with `x-nurture-dispatch-secret`. Use the committed record's family and authenticated actor.
    Scheduler: `pg_cron` + `pg_net` every 5 min → `send-push` `{ "mode": "due" }`.
 6. Build the client with `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_VAPID_PUBLIC_KEY`, deploy it to a
    preview branch, run `tests/live/*` with synthetic accounts, then promote.

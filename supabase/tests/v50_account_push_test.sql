@@ -109,6 +109,8 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+SELECT set_config('request.jwt.claims', '{}', true);
+
 -- Eligibility is family-specific and fails closed on membership or beta revocation.
 DO $$
 DECLARE
