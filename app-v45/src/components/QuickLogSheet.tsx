@@ -16,9 +16,12 @@ interface QuickLogSheetProps {
   lastFeedMethod: FeedMethod | null;
   sleepTimerStart: string | null;
   onStartSleepTimer: () => void;
-  onStopSleepTimer: () => number | null;
   onClose: () => void;
-  onSave: (record: Omit<CareRecordItem, 'id' | 'revision'>, existingId?: string) => Promise<void>;
+  onSave: (
+    record: Omit<CareRecordItem, 'id' | 'revision'>,
+    existingId?: string,
+    opts?: { clearSleepTimer?: boolean }
+  ) => Promise<void>;
 }
 
 export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
@@ -31,12 +34,12 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
   lastFeedMethod,
   sleepTimerStart,
   onStartSleepTimer,
-  onStopSleepTimer,
   onClose,
   onSave,
 }) => {
   const [kind, setKind] = useState<SheetKind>(initialKind);
   const [showMoreKinds, setShowMoreKinds] = useState(false);
+  const [clearSleepTimerOnSave, setClearSleepTimerOnSave] = useState(false);
   const [atInput, setAtInput] = useState(toLocalDateTimeInput());
   const [method, setMethod] = useState<FeedMethod>(lastFeedMethod || baby.feeding || 'mixed');
   const [mlText, setMlText] = useState('');
@@ -54,6 +57,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
   useEffect(() => {
     if (!open) return;
     setError('');
+    setClearSleepTimerOnSave(false);
     if (editingRecord) {
       setKind(editingRecord.type as SheetKind);
       setShowMoreKinds(['growth', 'health', 'food', 'memory', 'appointment', 'observation'].includes(editingRecord.type));
@@ -158,8 +162,10 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
           temperature: kind === 'health' ? tempVal : undefined,
           title: kind === 'health' || kind === 'appointment' ? titleText.trim() : undefined,
           note: noteText.trim(),
+          extraPayload: editingRecord?.extraPayload,
         },
-        editingRecord?.id
+        editingRecord?.id,
+        { clearSleepTimer: kind === 'sleep' && clearSleepTimerOnSave }
       );
       onClose();
     } catch (err) {
@@ -169,9 +175,12 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     }
   }
 
+  // Does NOT clear the persisted sleep timer until the sleep record is durably saved!
   function handleStopTimer() {
-    const mins = onStopSleepTimer();
-    if (mins !== null) setMinutesText(String(Math.max(1, mins)));
+    if (!sleepTimerStart) return;
+    const mins = Math.max(1, Math.round((Date.now() - new Date(sleepTimerStart).getTime()) / 60000));
+    setMinutesText(String(mins));
+    setClearSleepTimerOnSave(true);
   }
 
   return (

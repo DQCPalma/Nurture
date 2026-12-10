@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Version from '@v44/version.js';
 import Persistence from '@v44/persistence/localAdapter.js';
 import IncrementalSync from '@v44/sync/incrementalSync.js';
 import SupabaseCloud from '@v44/cloud/supabaseAdapter.js';
+import Platform from '@v44/platform/adapters.js';
 import type { BabyProfile, CareRecordItem, ConflictItem, FamilySummary, FeedMethod, NavTab, ThemeMode } from './types';
 import {
   buildDailySeries,
@@ -35,6 +37,7 @@ import {
   IconTrash,
 } from './components/Icons';
 import { QuickLogSheet } from './components/QuickLogSheet';
+import { ParityTools } from './components/ParityTools';
 
 function mapEngineRecords(engine: any): { babies: BabyProfile[]; records: CareRecordItem[] } {
   const rawBabies = engine.getActiveRecords('babies') || [];
@@ -92,6 +95,7 @@ function mapEngineRecords(engine: any): { babies: BabyProfile[]; records: CareRe
         note: p.note ?? nested.note,
         caregiver: nested.caregiver || p.caregiver || '',
         revision: r.revision,
+        extraPayload: nested.extraPayload || (p.extraPayload && typeof p.extraPayload === 'object' ? p.extraPayload : undefined),
       });
     }
   }
@@ -162,7 +166,9 @@ export function App() {
   const [hydratedNamespace, setHydratedNamespace] = useState<string | null>(null);
   const [syncSnap, setSyncSnap] = useState({ status: 'local-only', pendingOutboxCount: 0, conflictCount: 0 });
   const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
-  const [toast, setToast] = useState<{ text: string; undoRecord?: CareRecordItem } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undoRecord?: CareRecordItem; undoScopeGen?: number; undoNamespace?: string } | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
 
   const scopeGenRef = useRef(0);
   const autoSyncRef = useRef<{ syncOnce: () => Promise<any>; stop: () => void } | null>(null);
@@ -171,7 +177,7 @@ export function App() {
   const persistence = useMemo(() => {
     if (demoMode) return Persistence.createMemoryAdapter();
     try {
-      return Persistence.createIndexedDBAdapter('nurture-v46-local');
+      return Persistence.createUnifiedIndexedDBAdapter(Version.CANONICAL_IDB_NAME, Version.LEGACY_IDB_NAMES);
     } catch {
       return Persistence.createMemoryAdapter();
     }
@@ -206,10 +212,53 @@ export function App() {
   );
 
   const showToast = useCallback((text: string, undoRecord?: CareRecordItem) => {
-    setToast({ text, undoRecord });
+    setToast({
+      text,
+      undoRecord,
+      undoScopeGen: undoRecord ? scopeGenRef.current : undefined,
+      undoNamespace: undoRecord ? activeNamespace : undefined,
+    });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), undoRecord ? 5500 : 3200);
-  }, []);
+  }, [activeNamespace]);
+
+  // Prevent stale dialogs or Undo actions from crossing baby/account/family boundaries
+  useEffect(() => {
+    setSheetOpen(false);
+    setEditingRecord(null);
+    setToast(null);
+  }, [activeNamespace, activeBabyId]);
+
+  // PWA install prompt & safe service worker registration (disabled in demo/native)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+
+    const platform = Platform.detectPlatform();
+    const isSecure = window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    if (!demoMode && isSecure && (platform === 'web' || platform === 'pwa') && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .register('./sw.js')
+        .then((reg) => {
+          if (reg.waiting) setSwWaiting(reg.waiting);
+          reg.addEventListener('updatefound', () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                setSwWaiting(installing);
+              }
+            });
+          });
+        })
+        .catch(() => {});
+    }
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, [demoMode]);
 
   const syncUiFromEngine = useCallback(() => {
     const mapped = mapEngineRecords(syncEngine);
@@ -425,10 +474,17 @@ export function App() {
     }
   }
 
-  async function handleSaveRecord(rec: Omit<CareRecordItem, 'id' | 'revision'>, existingId?: string) {
+  async function handleSaveRecord(
+    rec: Omit<CareRecordItem, 'id' | 'revision'>,
+    existingId?: string,
+    opts?: { clearSleepTimer?: boolean }
+  ) {
+    const startGen = scopeGenRef.current;
     const id = existingId || makeUuid();
     const caregiverName = userEmail ? userEmail.split('@')[0] : demoMode ? 'Cuidador (Demo)' : 'Este dispositivo';
+    const extra = rec.extraPayload && typeof rec.extraPayload === 'object' ? rec.extraPayload : {};
     const payload: any = {
+      ...extra,
       baby_id: rec.babyId,
       record_type: rec.type,
       recorded_at: rec.at,
@@ -444,7 +500,9 @@ export function App() {
       head_cm: rec.head_cm,
       title: rec.title || '',
       note: rec.note || '',
+      extraPayload: Object.keys(extra).length ? extra : undefined,
       payload: {
+        ...extra,
         method: rec.method,
         ml: rec.ml,
         minutes: rec.minutes,
@@ -455,6 +513,9 @@ export function App() {
         caregiver: caregiverName,
       },
     };
+    if (scopeGenRef.current !== startGen) {
+      throw new Error('O contexto da família mudou; guarda novamente no perfil ativo.');
+    }
     await syncEngine.mutateAndEnqueue({
       collection: rec.collection,
       recordId: id,
@@ -462,12 +523,21 @@ export function App() {
       payload,
       idempotencyKey: `rec-${activeNamespace}-${id}-${Date.now()}`,
     });
+    // Clear sleep timer ONLY AFTER the sleep record has been durably persisted!
+    if (opts?.clearSleepTimer && sleepTimers[rec.babyId]) {
+      const next = { ...sleepTimers };
+      delete next[rec.babyId];
+      setSleepTimers(next);
+      await persistence.writeMeta(`sleep_timers:${activeNamespace}`, next).catch(() => {});
+    }
     showToast(existingId ? 'Registo atualizado.' : 'Registo guardado.');
     if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
   }
 
   async function handleDeleteRecord(item: CareRecordItem) {
+    const startGen = scopeGenRef.current;
     try {
+      if (scopeGenRef.current !== startGen) return;
       await syncEngine.mutateAndEnqueue({
         collection: item.collection,
         recordId: item.id,
@@ -482,8 +552,15 @@ export function App() {
     }
   }
 
-  async function handleUndoDelete(item: CareRecordItem) {
+  async function handleUndoDelete(item: CareRecordItem, expectedGen?: number, expectedNs?: string) {
     setToast(null);
+    if (
+      (expectedGen !== undefined && scopeGenRef.current !== expectedGen) ||
+      (expectedNs !== undefined && activeNamespace !== expectedNs)
+    ) {
+      showToast('O perfil ou família mudou; reposição cancelada por segurança.');
+      return;
+    }
     await handleSaveRecord(item, item.id);
     showToast('Registo restaurado.');
   }
@@ -496,14 +573,65 @@ export function App() {
     showToast('Cronómetro de sono iniciado.');
   }
 
-  function stopSleepTimer(): number | null {
-    if (!activeBaby || !sleepTimers[activeBaby.id]) return null;
-    const mins = Math.max(1, Math.round((Date.now() - new Date(sleepTimers[activeBaby.id]).getTime()) / 60000));
-    const next = { ...sleepTimers };
-    delete next[activeBaby.id];
-    setSleepTimers(next);
-    persistence.writeMeta(`sleep_timers:${activeNamespace}`, next).catch(() => {});
-    return mins;
+  async function handleImportAuthorizedLegacyPlan(plan: any): Promise<number> {
+    let count = 0;
+    for (const b of plan.babies || []) {
+      const p = b.payload || {};
+      await syncEngine.mutateAndEnqueue({
+        collection: 'babies',
+        recordId: b.legacyId,
+        action: 'upsert',
+        payload: {
+          ...p,
+          legacy_id: b.legacyId,
+          name: b.name || p.name || 'Bebé',
+          birth_raw: b.birthRaw || p.birth || '',
+          sex: p.sex || 'X',
+          gestation: p.gestation || '',
+          feeding_mode: p.feeding || 'mixed',
+          milk_label: p.milk || '',
+          clinical_plan: p.clinical || '',
+        },
+        idempotencyKey: b.idempotencyKey || `imp-baby-${activeNamespace}-${b.legacyId}`,
+      });
+      count++;
+    }
+    const mapCol = [
+      ['entries', 'care_records'],
+      ['measures', 'growth_measurements'],
+      ['appointments', 'appointments'],
+      ['observations', 'observations'],
+    ] as const;
+    for (const [srcCol, dstCol] of mapCol) {
+      for (const r of plan[srcCol] || []) {
+        const p = r.payload || {};
+        await syncEngine.mutateAndEnqueue({
+          collection: dstCol,
+          recordId: r.legacyId,
+          action: 'upsert',
+          payload: {
+            ...p,
+            legacy_id: r.legacyId,
+            baby_id: r.babyLegacyId || p.baby,
+            record_type: r.recordType || p.type || 'feed',
+            recorded_at: r.recordedAtIso || undefined,
+            recorded_at_raw: r.recordedAtRaw || p.at || '',
+            measured_at: dstCol === 'growth_measurements' ? (r.recordedAtIso || undefined) : undefined,
+            measured_at_raw: dstCol === 'growth_measurements' ? (r.recordedAtRaw || p.at || '') : undefined,
+            weight_g: p.weight ?? p.weight_g ?? null,
+            length_cm: p.length ?? p.length_cm ?? null,
+            head_cm: p.head ?? p.head_cm ?? null,
+            title: p.title || '',
+            note: p.note || '',
+            extraPayload: p,
+            payload: p,
+          },
+          idempotencyKey: r.idempotencyKey || `imp-${dstCol}-${activeNamespace}-${r.legacyId}`,
+        });
+        count++;
+      }
+    }
+    return count;
   }
 
   async function handleCloudAuth(mode: 'signup' | 'signin' | 'recover') {
@@ -1162,13 +1290,24 @@ export function App() {
                   </div>
                 </section>
 
-                {/* Transparency note on legacy screens not yet ported */}
-                <section className="card">
-                  <h2 className="card-title" style={{ marginBottom: 6 }}>Funcionalidades avançadas (V4.3)</h2>
-                  <p className="muted" style={{ margin: 0 }}>
-                    Relatórios PDF/CSV, importação de documentos/OCR e cópias de segurança encriptadas (<code>FCVault</code>) continuam disponíveis e intactas na aplicação clássica, sendo portadas gradualmente sem perda de dados.
-                  </p>
-                </section>
+                {/* Feature Parity Tools: Reports PDF/CSV, FCVault Backups, Legacy Migration, Doc Import, Calendar, Knowledge, PWA */}
+                <ParityTools
+                  babies={babies}
+                  records={records}
+                  activeBaby={activeBaby}
+                  theme={theme}
+                  sleepTimers={sleepTimers}
+                  installPrompt={installPrompt}
+                  swUpdateReady={Boolean(swWaiting)}
+                  onApplySwUpdate={() => {
+                    if (swWaiting) {
+                      swWaiting.postMessage({ type: 'SKIP_WAITING' });
+                      window.location.reload();
+                    }
+                  }}
+                  onImportAuthorizedPlan={handleImportAuthorizedLegacyPlan}
+                  onToast={(msg) => showToast(msg)}
+                />
               </>
             )}
           </>
@@ -1206,18 +1345,19 @@ export function App() {
           lastFeedMethod={lastFeed?.method || null}
           sleepTimerStart={sleepTimers[activeBaby.id] || null}
           onStartSleepTimer={startSleepTimer}
-          onStopSleepTimer={stopSleepTimer}
           onClose={() => { setSheetOpen(false); setEditingRecord(null); }}
           onSave={handleSaveRecord}
         />
       )}
 
-      {/* Undo Toast */}
+      {/* Undo Toast (scope-checked so it never writes into another baby/family) */}
       {toast && (
         <div className="toast" role="status">
           <span>{toast.text}</span>
           {toast.undoRecord && (
-            <button type="button" onClick={() => handleUndoDelete(toast.undoRecord!)}>Desfazer</button>
+            <button type="button" onClick={() => handleUndoDelete(toast.undoRecord!, toast.undoScopeGen, toast.undoNamespace)}>
+              Desfazer
+            </button>
           )}
         </div>
       )}

@@ -36,6 +36,7 @@ jobs:
           node test_v45_sync.cjs
           node test_v451_integration.cjs
           node test_v46_ux_integrity.cjs
+          node test_v47_universal.cjs
 
   v45-postgres-rls:
     runs-on: ubuntu-latest

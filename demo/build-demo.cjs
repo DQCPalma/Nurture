@@ -19,9 +19,14 @@ fs.mkdirSync(v44Out,{recursive:true});
 fs.copyFileSync(path.join(__dirname,'v44-foundation.html'),path.join(v44Out,'index.html'));
 fs.copyFileSync(path.join(root,'www','vault42.js'),path.join(v44Out,'vault42.js'));
 fs.cpSync(path.join(root,'src','v44'),path.join(v44Out,'v44'),{recursive:true});
-// V4.6 Premium UX React demo (when app-v45/dist is built): /v46/
+// V4.7 Universal React demo (also mirrored at /v46/ for link compatibility): /v47/
 const v46Dist=path.join(root,'app-v45','dist');
 if(fs.existsSync(v46Dist)){
-  fs.cpSync(v46Dist,path.join(out,'v46'),{recursive:true});
+  for(const sub of ['v46','v47']){
+    const dest=path.join(out,sub);
+    fs.cpSync(v46Dist,dest,{recursive:true});
+    const vendorSrc=path.join(root,'www','vendor');
+    if(fs.existsSync(vendorSrc)) fs.cpSync(vendorSrc,path.join(dest,'vendor'),{recursive:true});
+  }
 }
-console.log('Demo built in demo/dist (+ /app + /v44'+(fs.existsSync(v46Dist)?' + /v46':'')+')');
+console.log('Demo built in demo/dist (+ /app + /v44'+(fs.existsSync(v46Dist)?' + /v46 + /v47':'')+')');

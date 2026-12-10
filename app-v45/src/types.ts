@@ -36,6 +36,7 @@ export interface CareRecordItem {
   note?: string;
   caregiver?: string;
   revision?: number;
+  extraPayload?: Record<string, any>;
 }
 
 export interface FamilySummary {

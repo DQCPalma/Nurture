@@ -27,6 +27,15 @@
       async writeMeta(key, value) {
         store.set('meta:' + key, Domain.deepClone(value));
       },
+      async listKeys() {
+        return [...store.keys()];
+      },
+      async readRaw(fullKey) {
+        return store.has(fullKey) ? Domain.deepClone(store.get(fullKey)) : null;
+      },
+      async writeRaw(fullKey, value) {
+        store.set(fullKey, Domain.deepClone(value));
+      },
     };
   }
 
@@ -102,6 +111,99 @@
       async writeMeta(key, value) {
         await tx('readwrite', (s) => s.put(Domain.deepClone(value), 'meta:' + key));
       },
+      async listKeys() {
+        const keys = await tx('readonly', (s) => s.getAllKeys());
+        return Array.isArray(keys) ? keys.map(String) : [];
+      },
+      async readRaw(fullKey) {
+        const val = await tx('readonly', (s) => s.get(fullKey));
+        return val !== undefined ? Domain.deepClone(val) : null;
+      },
+      async writeRaw(fullKey, value) {
+        await tx('readwrite', (s) => s.put(Domain.deepClone(value), fullKey));
+      },
+    };
+  }
+
+  /**
+   * Idempotent, recoverable migration from a legacy persistence store into a target store.
+   * - Preserves accounts, family namespaces, pending outbox ops, conflicts, pull cursors, sleep timers, and records.
+   * - Never overwrites an existing non-empty key in target (no silent empty-state overwrite).
+   * - Records an idempotent receipt so repeated runs are safe no-ops.
+   */
+  async function migratePersistenceStore(sourceAdapter, targetAdapter, migrationId) {
+    const id = String(migrationId || 'legacy-to-universal');
+    const receiptKey = `migration_receipt:${id}`;
+    const existingReceipt = await targetAdapter.readMeta(receiptKey);
+    if (existingReceipt && existingReceipt.completed) {
+      return { migrated: false, alreadyCompleted: true, copiedKeys: 0, skippedKeys: 0 };
+    }
+
+    const keys = typeof sourceAdapter.listKeys === 'function' ? await sourceAdapter.listKeys() : [];
+    let copiedKeys = 0;
+    let skippedKeys = 0;
+
+    for (const fullKey of keys) {
+      if (fullKey.startsWith('meta:migration_receipt:')) continue;
+      const existingTarget = await targetAdapter.readRaw(fullKey);
+      if (existingTarget !== null && existingTarget !== undefined) {
+        skippedKeys++;
+        continue;
+      }
+      const val = await sourceAdapter.readRaw(fullKey);
+      if (val === null || val === undefined) continue;
+      await targetAdapter.writeRaw(fullKey, val);
+      copiedKeys++;
+    }
+
+    await targetAdapter.writeMeta(receiptKey, {
+      completed: true,
+      migrationId: id,
+      copiedKeys,
+      skippedKeys,
+      migratedAt: new Date().toISOString(),
+    });
+
+    return { migrated: true, alreadyCompleted: false, copiedKeys, skippedKeys };
+  }
+
+  /**
+   * Canonical V4.7 IndexedDB adapter that automatically and idempotently migrates
+   * V4.5 ('nurture-v45-local') and V4.6 ('nurture-v46-local') databases on first access.
+   */
+  function createUnifiedIndexedDBAdapter(canonicalName, legacyNames) {
+    const target = createIndexedDBAdapter(canonicalName || 'nurture-universal-local');
+    const legacyList = Array.isArray(legacyNames) ? legacyNames : ['nurture-v45-local', 'nurture-v46-local'];
+    let migrationPromise = null;
+
+    async function ensureMigrated() {
+      if (!migrationPromise) {
+        migrationPromise = (async () => {
+          for (const oldName of legacyList) {
+            if (!oldName || oldName === target.dbName) continue;
+            try {
+              const oldAdapter = createIndexedDBAdapter(oldName);
+              await migratePersistenceStore(oldAdapter, target, `${oldName}->${target.dbName}`);
+            } catch {
+              // Non-fatal if legacy DB does not exist or browser blocks probing
+            }
+          }
+        })();
+      }
+      await migrationPromise;
+    }
+
+    return {
+      kind: 'indexeddb-unified',
+      dbName: target.dbName,
+      ensureMigrated,
+      async readState() { await ensureMigrated(); return target.readState(); },
+      async writeState(nextState) { await ensureMigrated(); return target.writeState(nextState); },
+      async readMeta(key) { await ensureMigrated(); return target.readMeta(key); },
+      async writeMeta(key, value) { await ensureMigrated(); return target.writeMeta(key, value); },
+      async listKeys() { await ensureMigrated(); return target.listKeys(); },
+      async readRaw(fullKey) { await ensureMigrated(); return target.readRaw(fullKey); },
+      async writeRaw(fullKey, value) { await ensureMigrated(); return target.writeRaw(fullKey, value); },
     };
   }
 
@@ -109,6 +211,8 @@
     createMemoryAdapter,
     createLegacyLocalStorageAdapter,
     createIndexedDBAdapter,
+    migratePersistenceStore,
+    createUnifiedIndexedDBAdapter,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
