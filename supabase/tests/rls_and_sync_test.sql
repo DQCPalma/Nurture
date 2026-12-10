@@ -295,6 +295,74 @@ BEGIN
     RAISE EXCEPTION 'TEST 15b FAILED: unverified allowlisted user created a cloud family';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
+
+  -- TEST 16 (P0): Boolean helpers MUST return strict FALSE (never NULL) for non-members, revoked, & non-allowlisted
+  -- AND unauthorized authenticated user (Owner B) + revoked Caregiver A MUST be denied on write/invite/revoke RPCs
+  PERFORM set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated"}', true);
+  IF public.nurture_is_family_member(v_fam_a_id) IS NOT FALSE
+     OR public.nurture_can_write_family(v_fam_a_id) IS NOT FALSE
+     OR public.nurture_is_family_admin(v_fam_a_id) IS NOT FALSE
+     OR public.nurture_is_family_owner(v_fam_a_id) IS NOT FALSE THEN
+    RAISE EXCEPTION 'TEST 16a FAILED: boolean helper returned NULL or TRUE for non-member Owner B';
+  END IF;
+
+  BEGIN
+    PERFORM public.nurture_push_sync_op(
+      v_fam_a_id, 'observations', 'bbbbbbb9-bbbb-4bbb-8bbb-bbbbbbbbbbb9', 0, 'op-unauth-b',
+      jsonb_build_object('baby_id', v_baby_a, 'observed_at_raw', '2026-12-10T12:00:00Z', 'note', 'Unauthorized write'),
+      NULL
+    );
+    RAISE EXCEPTION 'TEST 16b FAILED: unauthorized Owner B pushed into Family A (SQL NULL guard bypass)';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.nurture_create_invitation(v_fam_a_id, 'evil@example.test', 'caregiver', encode(digest('evil-tok', 'sha256'), 'hex'), 24);
+    RAISE EXCEPTION 'TEST 16c FAILED: unauthorized Owner B created invitation for Family A';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.nurture_revoke_membership(v_fam_a_id, '11111111-1111-4111-8111-111111111111');
+    RAISE EXCEPTION 'TEST 16d FAILED: unauthorized Owner B revoked Family A owner';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  -- Revoked Caregiver A MUST be denied on push & pull & helpers return strict FALSE
+  PERFORM set_config('request.jwt.claims', '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}', true);
+  IF public.nurture_can_write_family(v_fam_a_id) IS NOT FALSE THEN
+    RAISE EXCEPTION 'TEST 16e FAILED: revoked caregiver did not get strict FALSE';
+  END IF;
+  BEGIN
+    PERFORM public.nurture_push_sync_op(
+      v_fam_a_id, 'observations', '22222229-2222-4222-8222-222222222229', 0, 'op-revoked-cg',
+      jsonb_build_object('baby_id', v_baby_a, 'observed_at_raw', '2026-12-10T12:05:00Z', 'note', 'Revoked write'),
+      NULL
+    );
+    RAISE EXCEPTION 'TEST 16f FAILED: revoked caregiver pushed into Family A';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  -- Non-allowlisted user helper returns strict FALSE
+  PERFORM set_config('request.jwt.claims', '{"sub":"66666666-6666-4666-8666-666666666666","role":"authenticated"}', true);
+  IF public.nurture_is_beta_allowed() IS NOT FALSE THEN
+    RAISE EXCEPTION 'TEST 16g FAILED: non-allowlisted user did not get strict FALSE from nurture_is_beta_allowed';
+  END IF;
+
+  -- Verify obsolete V4.4 bypass RPCs are dropped
+  IF EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('nurture_upsert_care_record', 'nurture_pull_changes') AND pronamespace = 'public'::regnamespace) THEN
+    RAISE EXCEPTION 'TEST 16h FAILED: obsolete V4.4 sync RPC still exists';
+  END IF;
+END $$;
+
+-- TEST 17 (P0): Anonymous caller is denied EXECUTE on RPCs
+RESET ROLE;
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  PERFORM public.nurture_create_family('Anon Family');
+  RAISE EXCEPTION 'TEST 17 FAILED: anon executed nurture_create_family';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
 END $$;
 
 ROLLBACK;
