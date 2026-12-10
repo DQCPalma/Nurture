@@ -1,0 +1,1761 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Version from '@v44/version.js';
+import Persistence from '@v44/persistence/localAdapter.js';
+import IncrementalSync from '@v44/sync/incrementalSync.js';
+import SupabaseCloud from '@v44/cloud/supabaseAdapter.js';
+import LegacyMigration from '@v44/migration/legacyMigration.js';
+import Platform from '@v44/platform/adapters.js';
+import type { BabyProfile, CareRecordItem, ConflictItem, FamilySummary, FeedMethod, NavTab, ThemeMode } from './types';
+import { detectLocale, saveLocale, translate, type Locale } from './lib/i18n';
+import {
+  buildDailySeries,
+  buildSyntheticDemoSeed,
+  computeWhoWeightPercentile,
+  describeRecord,
+  formatBabyAge,
+  formatDuration,
+  formatElapsed,
+  formatShortDate,
+  formatTime,
+  friendlySyncLabel,
+  localDateKey,
+  makeUuid,
+  toLocalDateTimeInput,
+} from './lib/nurtureHelpers';
+import {
+  IconAnalytics,
+  IconDiaper,
+  IconEdit,
+  IconFeed,
+  IconGrowth,
+  IconHealth,
+  IconHistory,
+  IconMoon,
+  IconMore,
+  IconPlus,
+  IconSleep,
+  IconSun,
+  IconToday,
+  IconTrash,
+} from './components/Icons';
+import { QuickLogSheet } from './components/QuickLogSheet';
+import { ParityTools } from './components/ParityTools';
+
+function mapEngineRecords(engine: any): { babies: BabyProfile[]; records: CareRecordItem[] } {
+  const rawBabies = engine.getActiveRecords('babies') || [];
+  const babies: BabyProfile[] = rawBabies.map((b: any) => ({
+    id: b.recordId,
+    name: b.payload?.name || 'Bebé',
+    birth: b.payload?.birth_raw || b.payload?.birth_at || '',
+    sex: (b.payload?.sex || 'X') as 'M' | 'F' | 'X',
+    gestation: b.payload?.gestation || b.payload?.gestation_weeks || '',
+    feeding: (b.payload?.feeding_mode || 'mixed') as FeedMethod,
+    milk: b.payload?.milk_label || '',
+    clinical: b.payload?.clinical_plan || '',
+    revision: b.revision,
+  }));
+
+  const records: CareRecordItem[] = [];
+  for (const col of ['care_records', 'growth_measurements', 'appointments', 'observations'] as const) {
+    for (const r of engine.getActiveRecords(col) || []) {
+      const p = r.payload || {};
+      const nested = p.payload && typeof p.payload === 'object' ? p.payload : p;
+      const type =
+        col === 'growth_measurements'
+          ? 'growth'
+          : col === 'appointments'
+            ? 'appointment'
+            : col === 'observations'
+              ? 'observation'
+              : p.record_type || nested.type || 'feed';
+      const at =
+        p.recorded_at ||
+        p.recorded_at_raw ||
+        p.measured_at ||
+        p.measured_at_raw ||
+        p.scheduled_at ||
+        p.scheduled_at_raw ||
+        p.observed_at ||
+        p.observed_at_raw ||
+        nested.at ||
+        '';
+      records.push({
+        id: r.recordId,
+        collection: col,
+        babyId: p.baby_id || nested.babyId || '',
+        type,
+        at,
+        method: nested.method,
+        ml: nested.ml ?? null,
+        minutes: nested.minutes ?? null,
+        diaper: nested.diaper ?? null,
+        weight_g: p.weight_g ?? nested.weight_g ?? null,
+        length_cm: p.length_cm ?? nested.length_cm ?? null,
+        head_cm: p.head_cm ?? nested.head_cm ?? null,
+        temperature: nested.temperature ?? null,
+        title: p.title ?? nested.title,
+        note: p.note ?? nested.note,
+        caregiver: nested.caregiver || p.caregiver || '',
+        revision: r.revision,
+        extraPayload: nested.extraPayload || (p.extraPayload && typeof p.extraPayload === 'object' ? p.extraPayload : undefined),
+      });
+    }
+  }
+  records.sort((a, b) => (a.at < b.at ? 1 : -1));
+  return { babies, records };
+}
+
+function recordIcon(type: CareRecordItem['type']) {
+  if (type === 'feed') return <IconFeed size={18} />;
+  if (type === 'diaper') return <IconDiaper size={18} />;
+  if (type === 'sleep') return <IconSleep size={18} />;
+  if (type === 'growth') return <IconGrowth size={18} />;
+  return <IconHealth size={18} />;
+}
+
+export function App() {
+  const initialDemo = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1';
+
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      return (localStorage.getItem('nurture-theme') as ThemeMode) || 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const [locale, setLocale] = useState<Locale>(() => detectLocale());
+  const t = useCallback((key: string) => translate(locale, key), [locale]);
+  const [nav, setNav] = useState<NavTab>('today');
+  const [demoMode, setDemoMode] = useState<boolean>(initialDemo);
+
+  // Domain view state derived strictly from active syncEngine (prevents tombstone resurrection)
+  const [babies, setBabies] = useState<BabyProfile[]>([]);
+  const [records, setRecords] = useState<CareRecordItem[]>([]);
+  const [activeBabyId, setActiveBabyId] = useState<string>('');
+  const [sleepTimers, setSleepTimers] = useState<Record<string, string>>({});
+
+  // Quick Log / Edit sheet
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetKind, setSheetKind] = useState<'feed' | 'diaper' | 'sleep' | 'growth'>('feed');
+  const [editingRecord, setEditingRecord] = useState<CareRecordItem | null>(null);
+
+  // Onboarding / Add baby form
+  const [showAddBaby, setShowAddBaby] = useState(false);
+  const [newBabyName, setNewBabyName] = useState('');
+  const [newBabyBirth, setNewBabyBirth] = useState(toLocalDateTimeInput());
+  const [newBabySex, setNewBabySex] = useState<'X' | 'F' | 'M'>('X');
+  const [newBabyGest, setNewBabyGest] = useState('');
+
+  // History filters
+  const [historyFilter, setHistoryFilter] = useState<string>('all');
+  const [historyDate, setHistoryDate] = useState<string>('');
+
+  // Account & Family sharing state
+  const [userId, setUserId] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState('');
+  const [families, setFamilies] = useState<FamilySummary[]>([]);
+  const [selectedFamilyId, setSelectedFamilyId] = useState<string | null>(null);
+  const [needsRecoveryPassword, setNeedsRecoveryPassword] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteCodeOut, setInviteCodeOut] = useState('');
+  const [acceptCode, setAcceptCode] = useState(() => {
+    try {
+      // Prefer hash fragment (#invite=...) so invite tokens never leak in URLs/server logs/Referers
+      const hash = typeof window !== 'undefined' ? window.location.hash : '';
+      const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+      const fromHash = hashParams.get('invite');
+      if (fromHash) {
+        localStorage.setItem('nurture-pending-invite', fromHash.trim());
+        return fromHash.trim();
+      }
+      return localStorage.getItem('nurture-pending-invite') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [newFamilyName, setNewFamilyName] = useState('');
+  const [familyMembers, setFamilyMembers] = useState<any[]>([]);
+  const [deleteFamilyConfirm, setDeleteFamilyConfirm] = useState('');
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [cloudMessage, setCloudMessage] = useState('');
+  const [authorizeTransfer, setAuthorizeTransfer] = useState(false);
+  const [localOnlyCount, setLocalOnlyCount] = useState(0);
+
+  // Sync & hydration guards
+  const [hydratedNamespace, setHydratedNamespace] = useState<string | null>(null);
+  const [syncSnap, setSyncSnap] = useState({ status: 'local-only', pendingOutboxCount: 0, conflictCount: 0 });
+  const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
+  const [toast, setToast] = useState<{ text: string; undoRecord?: CareRecordItem; undoScopeGen?: number; undoNamespace?: string } | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
+
+  const scopeGenRef = useRef(0);
+  const autoSyncRef = useRef<{ syncOnce: () => Promise<any>; stop: () => void } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const persistence = useMemo(() => {
+    if (demoMode) return Persistence.createMemoryAdapter();
+    try {
+      return Persistence.createUnifiedIndexedDBAdapter(Version.CANONICAL_IDB_NAME, Version.LEGACY_IDB_NAMES);
+    } catch {
+      return Persistence.createMemoryAdapter();
+    }
+  }, [demoMode]);
+
+  const cloud = useMemo(
+    () =>
+      SupabaseCloud.createSupabaseCloudAdapter({
+        url: import.meta.env.VITE_SUPABASE_URL || '',
+        anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || '',
+        persistence,
+      }),
+    [persistence]
+  );
+
+  // Strict namespace isolation: demo vs local vs account+family
+  const activeNamespace = demoMode
+    ? 'demo'
+    : userId && selectedFamilyId
+      ? `acct:${userId}:fam:${selectedFamilyId}`
+      : 'local';
+
+  const syncEngine = useMemo(
+    () =>
+      IncrementalSync.createIncrementalSyncEngine({
+        persistence,
+        namespace: activeNamespace,
+        simulated: demoMode,
+        initialStatus: demoMode ? 'synced-simulated' : userId && selectedFamilyId ? 'syncing' : 'local-only',
+      }),
+    [persistence, activeNamespace, demoMode, userId, selectedFamilyId]
+  );
+
+  const showToast = useCallback((text: string, undoRecord?: CareRecordItem) => {
+    setToast({
+      text,
+      undoRecord,
+      undoScopeGen: undoRecord ? scopeGenRef.current : undefined,
+      undoNamespace: undoRecord ? activeNamespace : undefined,
+    });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), undoRecord ? 5500 : 3200);
+  }, [activeNamespace]);
+
+  // Prevent stale dialogs or Undo actions from crossing baby/account/family boundaries
+  useEffect(() => {
+    setSheetOpen(false);
+    setEditingRecord(null);
+    setToast(null);
+  }, [activeNamespace, activeBabyId]);
+
+  // PWA install prompt & safe service worker registration (disabled in demo/native)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+
+    const platform = Platform.detectPlatform();
+    const isSecure = window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    if (!demoMode && isSecure && (platform === 'web' || platform === 'pwa') && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .register('./sw.js')
+        .then((reg) => {
+          if (reg.waiting) setSwWaiting(reg.waiting);
+          reg.addEventListener('updatefound', () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                setSwWaiting(installing);
+              }
+            });
+          });
+        })
+        .catch(() => {});
+    }
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, [demoMode]);
+
+  const syncUiFromEngine = useCallback(() => {
+    const mapped = mapEngineRecords(syncEngine);
+    setBabies(mapped.babies);
+    setRecords(mapped.records);
+    setActiveBabyId((prev) => (mapped.babies.some((b) => b.id === prev) ? prev : mapped.babies[0]?.id || ''));
+    setSyncSnap(syncEngine.getSnapshot());
+    setConflicts(syncEngine.getConflicts());
+  }, [syncEngine]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem('nurture-theme', theme); } catch {}
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('lang', locale);
+    saveLocale(locale);
+  }, [locale]);
+
+  // Scrub #invite= token from URL hash immediately so it never stays in browser history or leaks
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash || '';
+    if (hash.includes('invite=')) {
+      const token = new URLSearchParams(hash.replace(/^#/, '')).get('invite');
+      if (token) {
+        setAcceptCode(token.trim());
+        setNav('more');
+      }
+      if (window.history?.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+  }, []);
+
+  // 1. Restore session, handle auth redirects, and restore explicitly selected family
+  useEffect(() => {
+    if (demoMode) return;
+    let cancelled = false;
+    (async () => {
+      const localMeta = await persistence.readMeta('sync_engine_v45:local');
+      if (!cancelled && localMeta?.records) {
+        const activeLocal = localMeta.records.filter(([, v]: any) => v && !v.deletedAt).length;
+        setLocalOnlyCount(activeLocal);
+      }
+
+      const redirect = await cloud.consumeAuthRedirectFromUrl();
+      if (redirect && !cancelled) {
+        if (typeof window !== 'undefined' && window.history?.replaceState) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        if (redirect.type === 'recovery') {
+          setNeedsRecoveryPassword(true);
+          setNav('more');
+          setCloudMessage('Define uma nova palavra-passe para concluir a recuperação.');
+        } else {
+          setCloudMessage('Email confirmado e sessão iniciada.');
+        }
+      }
+
+      const restored = (redirect && redirect.session) || (await cloud.restoreSession());
+      if (!restored || cancelled) return;
+      const uid = cloud.getUserId(restored);
+      setUserId(uid);
+      setUserEmail(restored.user?.email || '');
+
+      if (cloud.isConfigured()) {
+        try {
+          // If a pending invite code survived email confirmation, auto-accept it once authenticated!
+          let pendingInv = '';
+          try { pendingInv = localStorage.getItem('nurture-pending-invite') || ''; } catch {}
+          if (pendingInv) {
+            try {
+              const joined = await cloud.acceptInvitation(pendingInv);
+              try { localStorage.removeItem('nurture-pending-invite'); } catch {}
+              if (!cancelled) {
+                setAcceptCode('');
+                setSelectedFamilyId(joined.family_id);
+                await cloud.setSelectedFamily(joined.family_id, uid);
+                setCloudMessage('Convite aceite automaticamente! A sincronizar registos…');
+              }
+            } catch {
+              // Keep code visible in #m-acc so user can retry or inspect error
+            }
+          }
+
+          const list = await cloud.listMyFamilies();
+          if (cancelled) return;
+          setFamilies(list);
+          const savedFam = await cloud.getSelectedFamily(uid);
+          if (savedFam && list.some((f: FamilySummary) => f.family_id === savedFam)) {
+            setSelectedFamilyId(savedFam);
+          } else if (list.length === 1) {
+            setSelectedFamilyId(list[0].family_id);
+            await cloud.setSelectedFamily(list[0].family_id, uid);
+          } else if (list.length === 0) {
+            // Never auto-create an empty family; route user to explicit Create vs Join choice
+            setNav('more');
+          }
+        } catch {
+          const savedFam = await cloud.getSelectedFamily(uid);
+          if (!cancelled && savedFam) setSelectedFamilyId(savedFam);
+        }
+      }
+    })().catch(() => {});
+    return () => { cancelled = true; };
+  }, [cloud, persistence, demoMode]);
+
+  // 2. Hydrate isolated syncEngine FIRST (preventing stale cross-scope callbacks via scopeGenRef)
+  useEffect(() => {
+    const gen = ++scopeGenRef.current;
+    setHydratedNamespace(null);
+
+    const unsub = syncEngine.subscribe(() => {
+      if (scopeGenRef.current === gen) syncUiFromEngine();
+    });
+
+    (async () => {
+      await syncEngine.hydrate();
+      if (scopeGenRef.current !== gen) return;
+
+      // Seed synthetic multi-baby demo once in a single fast batch if demo namespace is empty
+      if (demoMode && syncEngine.getActiveRecords('babies').length === 0) {
+        const seed = buildSyntheticDemoSeed();
+        let seq = 0;
+        const events = [
+          ...seed.babies.map((b) => ({
+            seq: ++seq,
+            collection: 'babies',
+            record_id: b.id,
+            record_revision: 1,
+            payload: { name: b.name, birth_raw: b.birth, sex: b.sex, gestation: b.gestation, feeding_mode: b.feeding, milk_label: b.milk || '', clinical_plan: b.clinical || '' },
+          })),
+          ...seed.records.map((r) => ({
+            seq: ++seq,
+            collection: r.collection,
+            record_id: r.id,
+            record_revision: 1,
+            payload: {
+              baby_id: r.babyId,
+              record_type: r.type,
+              recorded_at: r.at,
+              recorded_at_raw: r.at,
+              measured_at: r.collection === 'growth_measurements' ? r.at : undefined,
+              measured_at_raw: r.collection === 'growth_measurements' ? r.at : undefined,
+              weight_g: r.weight_g,
+              length_cm: r.length_cm,
+              head_cm: r.head_cm,
+              note: r.note || '',
+              payload: { method: r.method, ml: r.ml, minutes: r.minutes, diaper: r.diaper, caregiver: r.caregiver, note: r.note || '' },
+            },
+          })),
+        ];
+        syncEngine.applyRemoteEvents(events, seq);
+        await syncEngine.persist();
+        syncEngine.setStatus('synced-simulated');
+      }
+
+      if (scopeGenRef.current !== gen) return;
+      const savedTimers = await persistence.readMeta(`sleep_timers:${activeNamespace}`);
+      if (scopeGenRef.current === gen && savedTimers && typeof savedTimers === 'object') {
+        setSleepTimers(savedTimers);
+      } else if (scopeGenRef.current === gen) {
+        setSleepTimers({});
+      }
+
+      syncUiFromEngine();
+      setHydratedNamespace(activeNamespace);
+    })().catch(() => {});
+
+    return () => {
+      unsub();
+    };
+  }, [syncEngine, activeNamespace, demoMode, persistence, syncUiFromEngine]);
+
+  // 3. Start auto-sync ONLY AFTER hydration for activeNamespace completes
+  useEffect(() => {
+    if (demoMode || !cloud.isConfigured() || !userId || !selectedFamilyId) return undefined;
+    if (hydratedNamespace !== activeNamespace) return undefined;
+
+    const gen = scopeGenRef.current;
+    const handle = cloud.attachAutoSync(syncEngine, selectedFamilyId, {
+      intervalMs: 30000,
+      syncImmediately: true,
+      onSync: () => {
+        if (scopeGenRef.current === gen) {
+          setSessionExpired(false);
+          syncUiFromEngine();
+        }
+      },
+      onError: async (err: any) => {
+        if (scopeGenRef.current !== gen) return;
+        if (err && err.status === 401) {
+          setSessionExpired(true);
+        } else if (err && err.status === 403) {
+          // Revoked membership or denied beta access: purge cached cloud records for this family immediately!
+          handle.stop();
+          await syncEngine.purgeNamespaceCache().catch(() => {});
+          setSelectedFamilyId(null);
+          if (userId) await cloud.setSelectedFamily(null, userId).catch(() => {});
+          setCloudMessage('O teu acesso a esta família foi revogado. Os dados em cache local foram limpos.');
+        }
+        setSyncSnap(syncEngine.getSnapshot());
+      },
+    });
+    autoSyncRef.current = handle;
+    return () => {
+      handle.stop();
+      if (autoSyncRef.current === handle) autoSyncRef.current = null;
+    };
+  }, [cloud, syncEngine, userId, selectedFamilyId, demoMode, hydratedNamespace, activeNamespace, syncUiFromEngine]);
+
+  const activeBaby = useMemo(() => babies.find((b) => b.id === activeBabyId) || babies[0] || null, [babies, activeBabyId]);
+  const babyRecords = useMemo(() => (activeBaby ? records.filter((r) => r.babyId === activeBaby.id) : []), [records, activeBaby]);
+
+  const todayKey = localDateKey(new Date());
+  const todayRecords = useMemo(() => babyRecords.filter((r) => localDateKey(r.at) === todayKey), [babyRecords, todayKey]);
+  const lastFeed = useMemo(() => babyRecords.find((r) => r.type === 'feed') || null, [babyRecords]);
+  const latestGrowth = useMemo(() => babyRecords.find((r) => r.type === 'growth') || null, [babyRecords]);
+  const whoPercentile = useMemo(() => computeWhoWeightPercentile(activeBaby, latestGrowth), [activeBaby, latestGrowth]);
+
+  const todayStats = useMemo(() => {
+    const feeds = todayRecords.filter((r) => r.type === 'feed');
+    const ml = feeds.reduce((s, r) => s + (typeof r.ml === 'number' ? r.ml : 0), 0);
+    const hasMl = feeds.some((r) => typeof r.ml === 'number' && r.ml > 0);
+    const diapers = todayRecords.filter((r) => r.type === 'diaper' || (r.type === 'feed' && r.diaper && r.diaper !== 'unknown')).length;
+    const sleepMin = todayRecords.filter((r) => r.type === 'sleep').reduce((s, r) => s + (r.minutes || 0), 0);
+    return { feedCount: feeds.length, ml, hasMl, diapers, sleepMin };
+  }, [todayRecords]);
+
+  const dailySeries = useMemo(() => buildDailySeries(babyRecords, 7), [babyRecords]);
+
+  const filteredHistory = useMemo(() => {
+    return babyRecords.filter((r) => {
+      if (historyFilter !== 'all' && r.type !== historyFilter) return false;
+      if (historyDate && localDateKey(r.at) !== historyDate) return false;
+      return true;
+    });
+  }, [babyRecords, historyFilter, historyDate]);
+
+  async function handleCreateBaby(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = newBabyName.trim();
+    if (!clean) return;
+    const id = makeUuid();
+    try {
+      await syncEngine.mutateAndEnqueue({
+        collection: 'babies',
+        recordId: id,
+        action: 'upsert',
+        payload: {
+          name: clean,
+          birth_raw: newBabyBirth,
+          sex: newBabySex,
+          gestation: newBabyGest,
+          feeding_mode: 'mixed',
+        },
+        idempotencyKey: `baby-create-${activeNamespace}-${id}`,
+      });
+      setActiveBabyId(id);
+      setNewBabyName('');
+      setNewBabyGest('');
+      setShowAddBaby(false);
+      showToast(`Perfil de ${clean} criado.`);
+      if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
+    } catch {
+      showToast('Erro ao guardar perfil neste dispositivo.');
+    }
+  }
+
+  async function handleSaveRecord(
+    rec: Omit<CareRecordItem, 'id' | 'revision'>,
+    existingId?: string,
+    opts?: { clearSleepTimer?: boolean }
+  ) {
+    const startGen = scopeGenRef.current;
+    const id = existingId || makeUuid();
+    const caregiverName = userEmail ? userEmail.split('@')[0] : demoMode ? 'Cuidador (Demo)' : 'Este dispositivo';
+    const extra = rec.extraPayload && typeof rec.extraPayload === 'object' ? rec.extraPayload : {};
+    const payload: any = {
+      ...extra,
+      baby_id: rec.babyId,
+      record_type: rec.type,
+      recorded_at: rec.at,
+      recorded_at_raw: rec.at,
+      measured_at: rec.collection === 'growth_measurements' ? rec.at : undefined,
+      measured_at_raw: rec.collection === 'growth_measurements' ? rec.at : undefined,
+      scheduled_at: rec.collection === 'appointments' ? rec.at : undefined,
+      scheduled_at_raw: rec.collection === 'appointments' ? rec.at : undefined,
+      observed_at: rec.collection === 'observations' ? rec.at : undefined,
+      observed_at_raw: rec.collection === 'observations' ? rec.at : undefined,
+      weight_g: rec.weight_g,
+      length_cm: rec.length_cm,
+      head_cm: rec.head_cm,
+      title: rec.title || '',
+      note: rec.note || '',
+      extraPayload: Object.keys(extra).length ? extra : undefined,
+      payload: {
+        ...extra,
+        method: rec.method,
+        ml: rec.ml,
+        minutes: rec.minutes,
+        diaper: rec.diaper,
+        temperature: rec.temperature,
+        title: rec.title,
+        note: rec.note || '',
+        caregiver: caregiverName,
+      },
+    };
+    if (scopeGenRef.current !== startGen) {
+      throw new Error('O contexto da família mudou; guarda novamente no perfil ativo.');
+    }
+    await syncEngine.mutateAndEnqueue({
+      collection: rec.collection,
+      recordId: id,
+      action: 'upsert',
+      payload,
+      idempotencyKey: `rec-${activeNamespace}-${id}-${Date.now()}`,
+    });
+    // Clear sleep timer ONLY AFTER the sleep record has been durably persisted!
+    if (opts?.clearSleepTimer && sleepTimers[rec.babyId]) {
+      const next = { ...sleepTimers };
+      delete next[rec.babyId];
+      setSleepTimers(next);
+      await persistence.writeMeta(`sleep_timers:${activeNamespace}`, next).catch(() => {});
+    }
+    showToast(existingId ? 'Registo atualizado.' : 'Registo guardado.');
+    if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
+  }
+
+  async function handleDeleteRecord(item: CareRecordItem) {
+    const startGen = scopeGenRef.current;
+    try {
+      if (scopeGenRef.current !== startGen) return;
+      await syncEngine.mutateAndEnqueue({
+        collection: item.collection,
+        recordId: item.id,
+        action: 'delete',
+        deletedAt: new Date().toISOString(),
+        idempotencyKey: `del-${activeNamespace}-${item.id}-${Date.now()}`,
+      });
+      showToast('Registo removido.', item);
+      if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
+    } catch {
+      showToast('Não foi possível remover o registo.');
+    }
+  }
+
+  async function handleUndoDelete(item: CareRecordItem, expectedGen?: number, expectedNs?: string) {
+    setToast(null);
+    if (
+      (expectedGen !== undefined && scopeGenRef.current !== expectedGen) ||
+      (expectedNs !== undefined && activeNamespace !== expectedNs)
+    ) {
+      showToast('O perfil ou família mudou; reposição cancelada por segurança.');
+      return;
+    }
+    await handleSaveRecord(item, item.id);
+    showToast('Registo restaurado.');
+  }
+
+  function startSleepTimer() {
+    if (!activeBaby) return;
+    const next = { ...sleepTimers, [activeBaby.id]: new Date().toISOString() };
+    setSleepTimers(next);
+    persistence.writeMeta(`sleep_timers:${activeNamespace}`, next).catch(() => {});
+    showToast('Cronómetro de sono iniciado.');
+  }
+
+  async function handleImportAuthorizedLegacyPlan(preview: any): Promise<any> {
+    const checkpointKey = `migration_checkpoint:${activeNamespace}`;
+    const savedState = (await persistence.readMeta(checkpointKey)) || { completedKeys: [], idMap: {} };
+    const idMap: Record<string, string> = { ...(savedState.idMap || {}) };
+    const toDstCol = (col: string) =>
+      col === 'babies'
+        ? 'babies'
+        : col === 'measures'
+          ? 'growth_measurements'
+          : col === 'appointments'
+            ? 'appointments'
+            : col === 'observations'
+              ? 'observations'
+              : 'care_records';
+    const mapKeyFor = (col: string, legacyId: string) =>
+      col === 'babies' ? legacyId : `${toDstCol(col)}:${legacyId}`;
+    const findPersistedRecord = (dstCol: string, legacyId: string, mappedUuid?: string) => {
+      const active = syncEngine.getActiveRecords(dstCol);
+      return active.find(
+        (r: any) =>
+          (mappedUuid && r.recordId === mappedUuid) ||
+          (r.payload && r.payload.legacy_id === legacyId)
+      );
+    };
+    const mapUuid = (col: string, legacyId: string) => {
+      const k = mapKeyFor(col, legacyId);
+      const dstCol = toDstCol(col);
+      const existing = findPersistedRecord(dstCol, legacyId, idMap[k]);
+      if (existing?.recordId) {
+        idMap[k] = existing.recordId;
+        return existing.recordId;
+      }
+      if (!idMap[k]) idMap[k] = makeUuid();
+      return idMap[k];
+    };
+
+    const report = await LegacyMigration.runResumableLegacyImport(preview, {
+      authorized: true,
+      completedKeys: savedState.completedKeys || [],
+      onCheckpoint: async (keys: string[]) => {
+        await persistence.writeMeta(checkpointKey, { completedKeys: keys, idMap });
+      },
+      isAlreadyPersisted: (col: string, item: any) => {
+        const dstCol = toDstCol(col);
+        const k = mapKeyFor(col, item.legacyId);
+        const existing = findPersistedRecord(dstCol, item.legacyId, idMap[k]);
+        if (existing?.recordId) {
+          idMap[k] = existing.recordId;
+          return true;
+        }
+        return false;
+      },
+      prepareVerification: async () => {
+        const persisted = await persistence.readMeta(`sync_engine_v45:${activeNamespace}`);
+        const entries: any[] = Array.isArray(persisted?.records) ? persisted.records : [];
+        return entries.map(([, v]: any) => v).filter((v: any) => v && !v.deletedAt);
+      },
+      verifyPersisted: (col: string, item: any, persistedRecords: any[]) => {
+        const dstCol = toDstCol(col);
+        const k = mapKeyFor(col, item.legacyId);
+        const expectedId = idMap[k];
+        return persistedRecords.some(
+          (r: any) =>
+            r.collection === dstCol &&
+            ((expectedId && r.recordId === expectedId) || r.payload?.legacy_id === item.legacyId)
+        );
+      },
+      applyItem: async (col: string, item: any) => {
+        const p = item.payload || {};
+        if (col === 'babies') {
+          const newBabyUuid = mapUuid('babies', item.legacyId);
+          await syncEngine.mutateAndEnqueue({
+            collection: 'babies',
+            recordId: newBabyUuid,
+            action: 'upsert',
+            payload: {
+              ...p,
+              legacy_id: item.legacyId,
+              name: item.name || p.name || 'Bebé',
+              birth_at: item.birthIso || undefined,
+              birth_raw: item.birthRaw || p.birth || '',
+              birth_tz: item.birthTz || undefined,
+              sex: p.sex || 'X',
+              gestation: p.gestation || '',
+              feeding_mode: p.feeding || 'mixed',
+              milk_label: p.milk || '',
+              clinical_plan: p.clinical || '',
+            },
+            idempotencyKey: item.idempotencyKey || `imp-baby-${activeNamespace}-${item.legacyId}`,
+          });
+          return;
+        }
+        const dstCol = toDstCol(col);
+        const newRecUuid = mapUuid(col, item.legacyId);
+        const mappedBabyUuid = mapUuid('babies', item.babyLegacyId || p.baby || '');
+        await syncEngine.mutateAndEnqueue({
+          collection: dstCol,
+          recordId: newRecUuid,
+          action: 'upsert',
+          payload: {
+            ...p,
+            legacy_id: item.legacyId,
+            baby_id: mappedBabyUuid,
+            record_type: item.recordType || p.type || 'feed',
+            recorded_at: item.recordedAtIso || undefined,
+            recorded_at_raw: item.recordedAtRaw || p.at || '',
+            timezone: item.timezone || undefined,
+            measured_at: dstCol === 'growth_measurements' ? (item.recordedAtIso || undefined) : undefined,
+            measured_at_raw: dstCol === 'growth_measurements' ? (item.recordedAtRaw || p.at || '') : undefined,
+            weight_g: p.weight ?? p.weight_g ?? null,
+            length_cm: p.length ?? p.length_cm ?? null,
+            head_cm: p.head ?? p.head_cm ?? null,
+            title: p.title || '',
+            note: p.note || '',
+            extraPayload: p,
+            payload: p,
+          },
+          idempotencyKey: item.idempotencyKey || `imp-${dstCol}-${activeNamespace}-${item.legacyId}`,
+        });
+      },
+    });
+    // Preserve idMap durably so re-importing the same backup never creates duplicate UUIDs
+    await persistence.writeMeta(checkpointKey, {
+      completedKeys: report.completedKeys || [],
+      idMap,
+      lastReconciledAt: report.reconciled ? new Date().toISOString() : null,
+    });
+    syncUiFromEngine();
+    if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
+    return report;
+  }
+
+  async function handleCloudAuth(mode: 'signup' | 'signin' | 'recover') {
+    if (demoMode) {
+      setCloudMessage('Modo Demo: conta cloud simulada localmente. Desativa o modo Demo para usar uma conta real.');
+      return;
+    }
+    if (!cloud.isConfigured()) {
+      setCloudMessage('A partilha familiar na cloud não está ativa neste ambiente. Os dados permanecem seguros neste dispositivo.');
+      return;
+    }
+    try {
+      if (mode === 'recover') {
+        await cloud.recoverPassword(email, typeof window !== 'undefined' ? window.location.origin : undefined);
+        setCloudMessage('Enviámos um email para recuperares o acesso.');
+        return;
+      }
+      if (mode === 'signup') {
+        const res = await cloud.signUp(email, password);
+        if (res.needsEmailConfirmation) {
+          setCloudMessage('Conta criada! Confirma o teu email pelo link enviado antes de entrar.');
+          return;
+        }
+      } else {
+        await cloud.signInWithPassword(email, password);
+      }
+      const sess = cloud.getSession();
+      const uid = cloud.getUserId(sess);
+      setUserId(uid);
+      setUserEmail(sess?.user?.email || email);
+      setSessionExpired(false);
+
+      // If an invite link/code is waiting, accept it directly without creating an empty family
+      const pendingInv = acceptCode.trim();
+      if (pendingInv) {
+        try {
+          const joined = await cloud.acceptInvitation(pendingInv);
+          try { localStorage.removeItem('nurture-pending-invite'); } catch {}
+          setAcceptCode('');
+          const listAfter = await cloud.listMyFamilies();
+          setFamilies(listAfter);
+          setSelectedFamilyId(joined.family_id);
+          await cloud.setSelectedFamily(joined.family_id, uid);
+          setCloudMessage('Sessão iniciada e convite familiar aceite! A sincronizar…');
+          return;
+        } catch {
+          // Continue to list existing families; user can retry invite code manually
+        }
+      }
+
+      const list = await cloud.listMyFamilies();
+      setFamilies(list);
+      if (list.length > 0) {
+        const savedFam = await cloud.getSelectedFamily(uid);
+        const chosen = savedFam && list.some((f: FamilySummary) => f.family_id === savedFam) ? savedFam : list[0].family_id;
+        setSelectedFamilyId(chosen);
+        await cloud.setSelectedFamily(chosen, uid);
+        setCloudMessage('Sessão iniciada. Os registos locais anteriores só são enviados se autorizares.');
+      } else {
+        setSelectedFamilyId(null);
+        setCloudMessage('Sessão iniciada! Escolhe "Criar nova família" ou "Juntar-me com convite".');
+      }
+    } catch (err) {
+      setCloudMessage(err instanceof Error ? err.message : 'Não foi possível iniciar sessão.');
+    }
+  }
+
+  async function handleSignOut() {
+    if (autoSyncRef.current) {
+      autoSyncRef.current.stop();
+      autoSyncRef.current = null;
+    }
+    await cloud.signOut();
+    setUserId(null);
+    setUserEmail('');
+    setFamilies([]);
+    setSelectedFamilyId(null);
+    setAuthorizeTransfer(false);
+    setCloudMessage('Sessão terminada. Voltaste ao modo só neste dispositivo.');
+  }
+
+  async function handleAuthorizeLocalTransfer() {
+    if (!userId || !selectedFamilyId || !authorizeTransfer) return;
+    const localEngine = IncrementalSync.createIncrementalSyncEngine({ persistence, namespace: 'local' });
+    await localEngine.hydrate();
+    const mapped = mapEngineRecords(localEngine);
+    let count = 0;
+    for (const b of mapped.babies) {
+      await syncEngine.mutateAndEnqueue({
+        collection: 'babies',
+        recordId: b.id,
+        action: 'upsert',
+        payload: { name: b.name, birth_raw: b.birth, sex: b.sex, gestation: b.gestation, feeding_mode: b.feeding },
+        idempotencyKey: `xfer-baby-${activeNamespace}-${b.id}`,
+      });
+      count++;
+    }
+    for (const r of mapped.records) {
+      await syncEngine.mutateAndEnqueue({
+        collection: r.collection,
+        recordId: r.id,
+        action: 'upsert',
+        payload: { baby_id: r.babyId, record_type: r.type, recorded_at: r.at, recorded_at_raw: r.at, weight_g: r.weight_g, length_cm: r.length_cm, head_cm: r.head_cm, note: r.note || '', payload: { method: r.method, ml: r.ml, minutes: r.minutes, diaper: r.diaper, note: r.note || '' } },
+        idempotencyKey: `xfer-rec-${activeNamespace}-${r.id}`,
+      });
+      count++;
+    }
+    setAuthorizeTransfer(false);
+    setCloudMessage(`${count} registo(s) locais autorizados para sincronização nesta família.`);
+    if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
+  }
+
+  const syncLabel = friendlySyncLabel(syncSnap.status, syncSnap.pendingOutboxCount, syncSnap.conflictCount, demoMode);
+  const syncPillClass = syncSnap.conflictCount > 0 ? 'pill warn' : syncSnap.status === 'synced' || syncSnap.status === 'synced-simulated' ? 'pill ok' : 'pill';
+
+  function openQuickLog(kind: 'feed' | 'diaper' | 'sleep' | 'growth') {
+    if (!activeBaby) {
+      setShowAddBaby(true);
+      return;
+    }
+    setEditingRecord(null);
+    setSheetKind(kind);
+    setSheetOpen(true);
+  }
+
+  return (
+    <div className="app-layout">
+      {/* Desktop Sidebar */}
+      <aside className="sidebar" aria-label="Navegação principal">
+        <div className="brand">
+          <div className="brand-mark">N</div>
+          <span className="brand-name">Nurture</span>
+        </div>
+        <button type="button" className={`nav-item ${nav === 'today' ? 'active' : ''}`} onClick={() => setNav('today')}>
+          <IconToday /> {t('nav_today')}
+        </button>
+        <button type="button" className={`nav-item ${nav === 'history' ? 'active' : ''}`} onClick={() => setNav('history')}>
+          <IconHistory /> {t('nav_history')}
+        </button>
+        <button type="button" className="nav-item primary-cta" onClick={() => openQuickLog('feed')}>
+          <IconPlus /> {t('nav_quick')}
+        </button>
+        <button type="button" className={`nav-item ${nav === 'analytics' ? 'active' : ''}`} onClick={() => setNav('analytics')}>
+          <IconAnalytics /> {t('nav_analytics')}
+        </button>
+        <button type="button" className={`nav-item ${nav === 'more' ? 'active' : ''}`} onClick={() => setNav('more')}>
+          <IconMore /> {t('nav_more')}
+        </button>
+        <div style={{ marginTop: 'auto', paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+          <button type="button" className="nav-item" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
+            {theme === 'light' ? <IconMoon /> : <IconSun />}
+            {theme === 'light' ? 'Orbit Dark' : 'Nurture Light'}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="main-area">
+        {demoMode && (
+          <div className="demo-strip" role="status">
+            <span>DEMO · 100% dados sintéticos · Motor local real · Cloud simulada (sem rede)</span>
+            <button type="button" className="btn ghost" onClick={() => setDemoMode(false)}>Sair da demo</button>
+          </div>
+        )}
+
+        {/* Onboarding when no baby exists yet (allow navigating to More to sign in / accept invite) */}
+        {(babies.length === 0 && nav !== 'more') || showAddBaby ? (
+          <section className="card" style={{ maxWidth: 520, margin: '24px auto' }}>
+            <h1 className="page-title" style={{ marginBottom: 6 }}>
+              {babies.length === 0 ? 'Bem-vindo ao Nurture' : 'Adicionar bebé'}
+            </h1>
+            <p className="muted" style={{ marginBottom: 16 }}>
+              Começa a registar imediatamente neste dispositivo, sem conta obrigatória. Não é um dispositivo médico — mantém sempre um alarme independente para as tomas.
+            </p>
+            <form onSubmit={handleCreateBaby}>
+              <div className="field">
+                <label htmlFor="ob-name">Nome do bebé</label>
+                <input id="ob-name" type="text" value={newBabyName} onChange={(e) => setNewBabyName(e.target.value)} placeholder="Ex.: Inês" required />
+              </div>
+              <div className="field">
+                <label htmlFor="ob-birth">Data e hora de nascimento</label>
+                <input id="ob-birth" type="datetime-local" value={newBabyBirth} onChange={(e) => setNewBabyBirth(e.target.value)} required />
+              </div>
+              <div className="row">
+                <div className="field" style={{ flex: 1 }}>
+                  <label htmlFor="ob-sex">Sexo (opcional, para curvas OMS)</label>
+                  <select id="ob-sex" value={newBabySex} onChange={(e) => setNewBabySex(e.target.value as 'X' | 'F' | 'M')}>
+                    <option value="X">Não indicado</option>
+                    <option value="F">Feminino</option>
+                    <option value="M">Masculino</option>
+                  </select>
+                </div>
+                <div className="field" style={{ flex: 1 }}>
+                  <label htmlFor="ob-gest">Semanas gestação (opcional)</label>
+                  <input id="ob-gest" type="number" min={24} max={43} value={newBabyGest} onChange={(e) => setNewBabyGest(e.target.value)} placeholder="Ex.: 39" />
+                </div>
+              </div>
+              <div className="row" style={{ marginTop: 8 }}>
+                <button type="submit" className="btn primary">Começar a registar</button>
+                {babies.length > 0 && (
+                  <button type="button" className="btn" onClick={() => setShowAddBaby(false)}>Cancelar</button>
+                )}
+                {babies.length === 0 && !demoMode && (
+                  <>
+                    <button type="button" className="btn" onClick={() => setNav('more')}>Já tenho conta / convite</button>
+                    <button type="button" className="btn" onClick={() => setDemoMode(true)}>Explorar com dados demo</button>
+                  </>
+                )}
+              </div>
+            </form>
+          </section>
+        ) : (
+          <>
+            {/* Multi-baby switcher */}
+            {babies.length > 1 && (
+              <div className="baby-pills" role="tablist" aria-label="Selecionar bebé">
+                {babies.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={b.id === activeBaby?.id}
+                    className={`baby-pill ${b.id === activeBaby?.id ? 'active' : ''}`}
+                    onClick={() => setActiveBabyId(b.id)}
+                  >
+                    {b.name}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Plain-language conflict alert */}
+            {conflicts.length > 0 && (
+              <section className="card" role="alert">
+                <div className="card-head">
+                  <h2 className="card-title">Alteração simultânea detetada</h2>
+                  <button type="button" className="btn" onClick={() => syncEngine.resolveConflict(0, 'accept-server')}>
+                    Manter versão da família
+                  </button>
+                </div>
+                <p className="muted" style={{ margin: 0 }}>Outro cuidador atualizou o mesmo registo ao mesmo tempo.</p>
+              </section>
+            )}
+
+            {/* TAB 1: TODAY */}
+            {nav === 'today' && activeBaby && (
+              <>
+                <header className="page-head">
+                  <div>
+                    <h1 className="page-title">{activeBaby.name}</h1>
+                    <p className="page-sub">{formatBabyAge(activeBaby.birth)} · {formatShortDate(todayKey)}</p>
+                  </div>
+                  <div className="row">
+                    <span className={syncPillClass}>{syncLabel}</span>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      aria-label="Alternar tema"
+                      onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+                    >
+                      {theme === 'light' ? <IconMoon size={18} /> : <IconSun size={18} />}
+                    </button>
+                  </div>
+                </header>
+
+                {/* Hero: Latest feeding */}
+                <section className="card hero-card">
+                  <div className="card-head" style={{ marginBottom: 0 }}>
+                    <span className="stat-label"><IconFeed size={16} /> Última toma</span>
+                    {lastFeed && <span className="muted">{formatTime(lastFeed.at)}</span>}
+                  </div>
+                  {lastFeed ? (
+                    <>
+                      <div className="hero-metric">{formatElapsed(lastFeed.at)}</div>
+                      <div className="muted">
+                        {describeRecord(lastFeed).title}
+                        {lastFeed.caregiver ? ` · por ${lastFeed.caregiver}` : ''}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="muted">Ainda sem tomas registadas. Usa o botão abaixo para registar em segundos.</div>
+                  )}
+                </section>
+
+                {/* One-handed Quick Actions */}
+                <div className="quick-row">
+                  <button type="button" className="quick-btn primary" onClick={() => openQuickLog('feed')}>
+                    <IconFeed size={22} /> Toma
+                  </button>
+                  <button type="button" className="quick-btn" onClick={() => openQuickLog('diaper')}>
+                    <IconDiaper size={22} /> Fralda
+                  </button>
+                  <button type="button" className="quick-btn" onClick={() => openQuickLog('sleep')}>
+                    <IconSleep size={22} /> {sleepTimers[activeBaby.id] ? 'Sono ativo' : 'Sono'}
+                  </button>
+                </div>
+
+                {/* Today Summaries (never fabricates missing values) */}
+                <div className="stat-grid">
+                  <div className="stat-tile">
+                    <div className="stat-label"><IconFeed size={14} /> Tomas hoje</div>
+                    <div className="stat-value">{todayStats.feedCount}</div>
+                    <div className="stat-sub">{todayStats.hasMl ? `${todayStats.ml} ml` : 'Volume não registado'}</div>
+                  </div>
+                  <div className="stat-tile">
+                    <div className="stat-label"><IconDiaper size={14} /> Fraldas</div>
+                    <div className="stat-value">{todayStats.diapers}</div>
+                    <div className="stat-sub">Hoje</div>
+                  </div>
+                  <div className="stat-tile">
+                    <div className="stat-label"><IconSleep size={14} /> Sono</div>
+                    <div className="stat-value">{todayStats.sleepMin > 0 ? formatDuration(todayStats.sleepMin) : '—'}</div>
+                    <div className="stat-sub">Total hoje</div>
+                  </div>
+                  <div className="stat-tile">
+                    <div className="stat-label"><IconGrowth size={14} /> Último peso</div>
+                    <div className="stat-value">{latestGrowth?.weight_g ? `${(latestGrowth.weight_g / 1000).toFixed(2)} kg` : '—'}</div>
+                    <div className="stat-sub">
+                      {whoPercentile !== null ? `OMS P${whoPercentile}` : latestGrowth ? formatShortDate(localDateKey(latestGrowth.at)) : 'Sem medição'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Recent Activity Timeline */}
+                <section className="card">
+                  <div className="card-head">
+                    <h2 className="card-title">Atividade recente</h2>
+                    <button type="button" className="btn ghost" onClick={() => setNav('history')}>Ver tudo</button>
+                  </div>
+                  {babyRecords.length === 0 ? (
+                    <p className="muted">Sem registos ainda para {activeBaby.name}.</p>
+                  ) : (
+                    <ul className="timeline">
+                      {babyRecords.slice(0, 8).map((item) => {
+                        const d = describeRecord(item);
+                        return (
+                          <li key={item.id} className="timeline-item">
+                            <div className="timeline-left">
+                              <div className="timeline-icon">{recordIcon(item.type)}</div>
+                              <div>
+                                <div className="timeline-title">{d.title}</div>
+                                <div className="timeline-meta">
+                                  {formatShortDate(localDateKey(item.at))} · {formatTime(item.at)}
+                                  {item.caregiver ? ` · ${item.caregiver}` : ''}
+                                  {d.detail ? ` · ${d.detail}` : ''}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="timeline-actions">
+                              <button type="button" className="btn ghost" aria-label="Editar" onClick={() => { setEditingRecord(item); setSheetOpen(true); }}>
+                                <IconEdit size={16} />
+                              </button>
+                              <button type="button" className="btn ghost" aria-label="Remover" onClick={() => handleDeleteRecord(item)}>
+                                <IconTrash size={16} />
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+              </>
+            )}
+
+            {/* TAB 2: HISTORY */}
+            {nav === 'history' && activeBaby && (
+              <>
+                <header className="page-head">
+                  <div>
+                    <h1 className="page-title">Histórico</h1>
+                    <p className="page-sub">{activeBaby.name} · {filteredHistory.length} registo(s)</p>
+                  </div>
+                </header>
+
+                <section className="card">
+                  <div className="chip-group" style={{ marginBottom: 12 }}>
+                    {([['all', 'Todos'], ['feed', 'Tomas'], ['diaper', 'Fraldas'], ['sleep', 'Sono'], ['growth', 'Crescimento'], ['health', 'Saúde']] as const).map(([val, lbl]) => (
+                      <button key={val} type="button" className={`chip ${historyFilter === val ? 'active' : ''}`} onClick={() => setHistoryFilter(val)}>
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="row">
+                    <input type="date" aria-label="Filtrar por data" value={historyDate} onChange={(e) => setHistoryDate(e.target.value)} style={{ maxWidth: 200 }} />
+                    {historyDate && <button type="button" className="btn ghost" onClick={() => setHistoryDate('')}>Limpar data</button>}
+                  </div>
+                </section>
+
+                <section className="card">
+                  {filteredHistory.length === 0 ? (
+                    <p className="muted">Nenhum registo corresponde aos filtros escolhidos.</p>
+                  ) : (
+                    <ul className="timeline">
+                      {filteredHistory.map((item) => {
+                        const d = describeRecord(item);
+                        return (
+                          <li key={item.id} className="timeline-item">
+                            <div className="timeline-left">
+                              <div className="timeline-icon">{recordIcon(item.type)}</div>
+                              <div>
+                                <div className="timeline-title">{d.title}</div>
+                                <div className="timeline-meta">
+                                  {formatShortDate(localDateKey(item.at))} · {formatTime(item.at)}
+                                  {item.caregiver ? ` · ${item.caregiver}` : ''}
+                                  {d.detail ? ` · ${d.detail}` : ''}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="timeline-actions">
+                              <button type="button" className="btn ghost" aria-label="Editar" onClick={() => { setEditingRecord(item); setSheetOpen(true); }}>
+                                <IconEdit size={16} />
+                              </button>
+                              <button type="button" className="btn ghost" aria-label="Remover" onClick={() => handleDeleteRecord(item)}>
+                                <IconTrash size={16} />
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+              </>
+            )}
+
+            {/* TAB 3: ANALYTICS */}
+            {nav === 'analytics' && activeBaby && (
+              <>
+                <header className="page-head">
+                  <div>
+                    <h1 className="page-title">Análise · 7 dias</h1>
+                    <p className="page-sub">{activeBaby.name} · médias e tendências reais</p>
+                  </div>
+                </header>
+
+                <section className="card">
+                  <div className="card-head">
+                    <h2 className="card-title">Leite registado por dia (ml)</h2>
+                    <span className="muted">Últimos 7 dias</span>
+                  </div>
+                  {(() => {
+                    const maxMl = Math.max(1, ...dailySeries.map((d) => d.ml));
+                    return (
+                      <div className="chart-bars" role="img" aria-label="Gráfico de leite por dia nos últimos 7 dias">
+                        {dailySeries.map((d) => (
+                          <div key={d.day} className="chart-col">
+                            <span className="chart-val">{d.ml > 0 ? d.ml : '—'}</span>
+                            <div className="chart-bar" style={{ height: `${Math.max(4, Math.round((d.ml / maxMl) * 80))}px`, opacity: d.ml > 0 ? 1 : 0.2 }} />
+                            <span className="chart-lbl">{d.label.split(' ')[0]}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </section>
+
+                <section className="card">
+                  <div className="card-head">
+                    <h2 className="card-title">Resumo diário (7 dias)</h2>
+                  </div>
+                  <ul className="timeline">
+                    {dailySeries.slice().reverse().map((d) => (
+                      <li key={d.day} className="timeline-item">
+                        <span className="timeline-title">{d.label}</span>
+                        <span className="timeline-meta">
+                          {d.feeds} tomas{d.ml > 0 ? ` (${d.ml} ml)` : ''} · {d.diapers} fraldas · sono {d.sleepMin > 0 ? formatDuration(d.sleepMin) : '—'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+
+                <section className="card">
+                  <div className="card-head">
+                    <h2 className="card-title">Crescimento &amp; referência OMS</h2>
+                    <button type="button" className="btn ghost" onClick={() => openQuickLog('growth')}>+ Medição</button>
+                  </div>
+                  {latestGrowth ? (
+                    <>
+                      <p style={{ margin: '0 0 6px' }}>
+                        <strong>{latestGrowth.weight_g ? `${(latestGrowth.weight_g / 1000).toFixed(2)} kg` : '—'}</strong>
+                        {latestGrowth.length_cm ? ` · ${latestGrowth.length_cm} cm` : ''}
+                        {latestGrowth.head_cm ? ` · PC ${latestGrowth.head_cm} cm` : ''}
+                        {whoPercentile !== null ? ` · Percentil OMS P${whoPercentile}` : ''}
+                      </p>
+                      <p className="muted" style={{ margin: 0 }}>
+                        Estimativa educativa baseada nas tabelas OMS 2006 (apenas quando sexo e gestação de termo estão registados). Não constitui diagnóstico.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="muted" style={{ margin: 0 }}>Sem medições de crescimento registadas.</p>
+                  )}
+                </section>
+              </>
+            )}
+
+            {/* TAB 4: MORE (Babies, Family Sharing, Theme, Demo, Legacy parity note) */}
+            {nav === 'more' && (
+              <>
+                <header className="page-head">
+                  <div>
+                    <h1 className="page-title">Mais</h1>
+                    <p className="page-sub">Perfis, família e preferências</p>
+                  </div>
+                </header>
+
+                {/* Babies */}
+                <section className="card">
+                  <div className="card-head">
+                    <h2 className="card-title">Perfis de bebé ({babies.length})</h2>
+                    <button type="button" className="btn" onClick={() => setShowAddBaby(true)}>+ Adicionar bebé</button>
+                  </div>
+                  <ul className="timeline">
+                    {babies.map((b) => (
+                      <li key={b.id} className="timeline-item">
+                        <div>
+                          <div className="timeline-title">{b.name}</div>
+                          <div className="timeline-meta">{formatBabyAge(b.birth)}</div>
+                        </div>
+                        <button type="button" className={`chip ${b.id === activeBaby?.id ? 'active' : ''}`} onClick={() => setActiveBabyId(b.id)}>
+                          {b.id === activeBaby?.id ? 'Ativo' : 'Selecionar'}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+
+                {/* Family Sharing (Zero Setup — Explicit Create vs Join, Invite Links & Member Management) */}
+                <section className="card">
+                  <div className="card-head">
+                    <h2 className="card-title">{t('family_sharing')}</h2>
+                    <span className={syncPillClass}>{syncLabel}</span>
+                  </div>
+
+                  {sessionExpired && (
+                    <p className="error-text" role="alert">{t('session_expired')}</p>
+                  )}
+                  {!userId && acceptCode && (
+                    <p className="pill ok" style={{ marginBottom: 10 }}>{t('pending_invite_banner')}</p>
+                  )}
+
+                  {needsRecoveryPassword && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        await cloud.updatePassword(newPassword);
+                        setNeedsRecoveryPassword(false);
+                        setNewPassword('');
+                        setCloudMessage('Palavra-passe atualizada.');
+                      }}
+                      className="row"
+                      style={{ marginBottom: 12 }}
+                    >
+                      <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Nova palavra-passe" minLength={8} required style={{ flex: 1 }} />
+                      <button type="submit" className="btn primary">Guardar</button>
+                    </form>
+                  )}
+
+                  {!userId ? (
+                    <>
+                      <p className="muted" style={{ marginTop: 0 }}>
+                        Opcional: cria uma conta para sincronizar os registos automaticamente com outro cuidador.
+                      </p>
+                      <div className="field">
+                        <label htmlFor="m-email">Email</label>
+                        <input id="m-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="pais@exemplo.com" />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="m-pass">Palavra-passe</label>
+                        <input id="m-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                      </div>
+                      <div className="row">
+                        <button type="button" className="btn primary" onClick={() => handleCloudAuth('signup')}>Criar conta</button>
+                        <button type="button" className="btn" onClick={() => handleCloudAuth('signin')}>Entrar</button>
+                        <button type="button" className="btn ghost" onClick={() => handleCloudAuth('recover')}>Recuperar acesso</button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+                        <span className="muted">Sessão: <strong>{userEmail}</strong></span>
+                        <button type="button" className="btn" onClick={handleSignOut}>Terminar sessão</button>
+                      </div>
+
+                      {families.length > 0 ? (
+                        <div className="field">
+                          <label htmlFor="m-fam">Família ativa</label>
+                          <select
+                            id="m-fam"
+                            value={selectedFamilyId || ''}
+                            onChange={async (e) => {
+                              setSelectedFamilyId(e.target.value);
+                              await cloud.setSelectedFamily(e.target.value, userId);
+                            }}
+                          >
+                            {families.map((f) => (
+                              <option key={f.family_id} value={f.family_id}>
+                                {f.families?.name || 'Família'} ({f.role})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <div className="field" style={{ padding: 12, borderRadius: 12, background: 'var(--surface-2)' }}>
+                          <label htmlFor="m-newfam">{t('create_family_path')}</label>
+                          <div className="row">
+                            <input
+                              id="m-newfam"
+                              type="text"
+                              value={newFamilyName}
+                              onChange={(e) => setNewFamilyName(e.target.value)}
+                              placeholder={activeBaby ? `Família ${activeBaby.name}` : 'A nossa família'}
+                              style={{ flex: 1 }}
+                            />
+                            <button
+                              type="button"
+                              className="btn primary"
+                              onClick={async () => {
+                                try {
+                                  const created = await cloud.createFamily(newFamilyName.trim() || (activeBaby ? `Família ${activeBaby.name}` : 'A nossa família'));
+                                  const fid = created.family.id;
+                                  setFamilies([{ family_id: fid, role: 'owner', families: created.family }]);
+                                  setSelectedFamilyId(fid);
+                                  await cloud.setSelectedFamily(fid, userId);
+                                  setNewFamilyName('');
+                                  setCloudMessage('Família criada! Agora podes convidar outro cuidador.');
+                                } catch (err) {
+                                  setCloudMessage(err instanceof Error ? err.message : 'Não foi possível criar a família.');
+                                }
+                              }}
+                            >
+                              {t('create_family_path')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {localOnlyCount > 0 && (
+                        <div className="field" style={{ padding: 12, borderRadius: 12, background: 'var(--surface-2)' }}>
+                          <label style={{ display: 'flex', gap: 8, alignItems: 'center', color: 'var(--text)' }}>
+                            <input type="checkbox" style={{ width: 'auto' }} checked={authorizeTransfer} onChange={(e) => setAuthorizeTransfer(e.target.checked)} />
+                            Autorizo enviar {localOnlyCount} registo(s) criados antes de entrar para esta família.
+                          </label>
+                          <button type="button" className="btn" style={{ marginTop: 8 }} disabled={!authorizeTransfer} onClick={handleAuthorizeLocalTransfer}>
+                            Transferir registos locais
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="field">
+                        <label htmlFor="m-inv">Convidar outro cuidador</label>
+                        <div className="row">
+                          <input id="m-inv" type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="cuidador@exemplo.com" style={{ flex: 1 }} />
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={async () => {
+                              if (!selectedFamilyId) return;
+                              try {
+                                const { inviteToken } = await cloud.createInvitation(selectedFamilyId, inviteEmail, 'caregiver', 72);
+                                setInviteCodeOut(inviteToken);
+                                setCloudMessage('Convite único criado (válido 72 h).');
+                              } catch (err) {
+                                setCloudMessage(err instanceof Error ? err.message : 'Não foi possível criar o convite.');
+                              }
+                            }}
+                          >
+                            Gerar convite
+                          </button>
+                        </div>
+                        {inviteCodeOut && (
+                          <div style={{ marginTop: 6 }}>
+                            <p className="muted" style={{ margin: '0 0 6px' }}>Código: <code>{inviteCodeOut}</code></p>
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => {
+                                // Use URL hash fragment (#invite=...) so tokens are never sent to servers or Referer logs
+                                const link = `${window.location.origin}${window.location.pathname}#invite=${encodeURIComponent(inviteCodeOut)}`;
+                                navigator.clipboard?.writeText(link).then(() => showToast('Link de convite copiado.')).catch(() => {});
+                              }}
+                            >
+                              {t('copy_invite_link')}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {selectedFamilyId && (
+                        <div className="field">
+                          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                            <label style={{ margin: 0 }}>{t('members_title')}</label>
+                            <button
+                              type="button"
+                              className="btn ghost"
+                              onClick={async () => {
+                                try {
+                                  const m = await cloud.listMembers(selectedFamilyId);
+                                  setFamilyMembers(Array.isArray(m) ? m : []);
+                                } catch {}
+                              }}
+                            >
+                              Atualizar membros
+                            </button>
+                          </div>
+                          {familyMembers.length > 0 && (
+                            <ul className="timeline" style={{ marginBottom: 8 }}>
+                              {familyMembers.map((m) => (
+                                <li key={m.id || m.user_id} className="timeline-item">
+                                  <span className="muted">{m.user_id.slice(0, 8)}… · <strong>{m.role}</strong> ({m.status})</span>
+                                  {m.user_id !== userId && m.status === 'active' && (
+                                    <div className="row">
+                                      <button
+                                        type="button"
+                                        className="btn ghost"
+                                        onClick={async () => {
+                                          try {
+                                            await cloud.transferFamilyOwnership(selectedFamilyId, m.user_id);
+                                            setCloudMessage('Propriedade transferida.');
+                                          } catch (err) {
+                                            setCloudMessage(err instanceof Error ? err.message : 'Erro ao transferir.');
+                                          }
+                                        }}
+                                      >
+                                        {t('transfer_ownership')}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn ghost"
+                                        onClick={async () => {
+                                          try {
+                                            await cloud.revokeMembership(selectedFamilyId, m.user_id);
+                                            setCloudMessage('Acesso revogado.');
+                                          } catch (err) {
+                                            setCloudMessage(err instanceof Error ? err.message : 'Erro ao revogar.');
+                                          }
+                                        }}
+                                      >
+                                        {t('revoke_member')}
+                                      </button>
+                                    </div>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <div className="row">
+                            <input
+                              type="text"
+                              value={deleteFamilyConfirm}
+                              onChange={(e) => setDeleteFamilyConfirm(e.target.value)}
+                              placeholder="Escreve o nome exato da família para eliminar"
+                              style={{ flex: 1 }}
+                            />
+                            <button
+                              type="button"
+                              className="btn danger"
+                              disabled={!deleteFamilyConfirm.trim()}
+                              onClick={async () => {
+                                try {
+                                  await cloud.deleteFamily(selectedFamilyId, deleteFamilyConfirm.trim());
+                                  setSelectedFamilyId(null);
+                                  setFamilies((prev) => prev.filter((f) => f.family_id !== selectedFamilyId));
+                                  setDeleteFamilyConfirm('');
+                                  setCloudMessage('Família eliminada permanentemente.');
+                                } catch (err) {
+                                  setCloudMessage(err instanceof Error ? err.message : 'Nome incorreto ou sem permissão.');
+                                }
+                              }}
+                            >
+                              {t('delete_family')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="field">
+                        <label htmlFor="m-acc">Aceitar convite recebido</label>
+                        <div className="row">
+                          <input id="m-acc" type="text" value={acceptCode} onChange={(e) => setAcceptCode(e.target.value)} placeholder="Cola o código" style={{ flex: 1 }} />
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={async () => {
+                              try {
+                                const res = await cloud.acceptInvitation(acceptCode);
+                                const list = await cloud.listMyFamilies();
+                                setFamilies(list);
+                                setSelectedFamilyId(res.family_id);
+                                await cloud.setSelectedFamily(res.family_id, userId);
+                                setAcceptCode('');
+                                setCloudMessage('Juntaste-te à família!');
+                              } catch (err) {
+                                setCloudMessage(err instanceof Error ? err.message : 'Código inválido ou expirado.');
+                              }
+                            }}
+                          >
+                            Juntar-me
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {cloudMessage && <p className="muted" style={{ marginTop: 10 }}>{cloudMessage}</p>}
+                </section>
+
+                {/* Appearance, Language & Demo toggle */}
+                <section className="card">
+                  <h2 className="card-title" style={{ marginBottom: 10 }}>Aparência, {t('language_label')} &amp; Demo</h2>
+                  <div className="row" style={{ marginBottom: 10 }}>
+                    {(['pt-PT', 'en', 'es-ES'] as Locale[]).map((loc) => (
+                      <button key={loc} type="button" className={`chip ${locale === loc ? 'active' : ''}`} onClick={() => setLocale(loc)}>
+                        {loc === 'pt-PT' ? 'Português (PT)' : loc === 'en' ? 'English' : 'Español (ES)'}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="row">
+                    <button type="button" className="btn" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
+                      {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
+                      Alternar para {theme === 'light' ? 'Orbit Dark' : 'Nurture Light'}
+                    </button>
+                    <button type="button" className="btn" onClick={() => setDemoMode((v) => !v)}>
+                      {demoMode ? 'Desativar modo Demo' : 'Abrir modo Demo (sintético)'}
+                    </button>
+                  </div>
+                </section>
+
+                {/* Feature Parity Tools: Reports PDF/CSV, FCVault Backups, Resumable Migration, PDF/DOCX/OCR, Notifications, Privacy & PWA */}
+                <ParityTools
+                  locale={locale}
+                  babies={babies}
+                  records={records}
+                  activeBaby={activeBaby}
+                  theme={theme}
+                  sleepTimers={sleepTimers}
+                  installPrompt={installPrompt}
+                  swUpdateReady={Boolean(swWaiting)}
+                  isCloudSignedIn={Boolean(userId && cloud.isConfigured())}
+                  onApplySwUpdate={() => {
+                    if (swWaiting) {
+                      swWaiting.postMessage({ type: 'SKIP_WAITING' });
+                      window.location.reload();
+                    }
+                  }}
+                  onImportAuthorizedPlan={handleImportAuthorizedLegacyPlan}
+                  onSavePrivacyPrefs={async ({ retentionDays, consentVersion }) => {
+                    if (userId && cloud.isConfigured()) {
+                      try {
+                        await cloud.savePrivacySettings({ consentVersion, retentionDays, allowAiConsent: false });
+                      } catch {}
+                    }
+                  }}
+                  onApplyDocProposals={async (proposals) => {
+                    if (!activeBaby || !proposals) return 0;
+                    let added = 0;
+                    for (const e of proposals.entries || []) {
+                      await handleSaveRecord({
+                        collection: 'care_records',
+                        babyId: activeBaby.id,
+                        type: e.type || 'feed',
+                        at: e.at || new Date().toISOString(),
+                        method: e.method,
+                        ml: e.ml ?? null,
+                        minutes: e.minutes ?? null,
+                        note: e.note || '',
+                      });
+                      added++;
+                    }
+                    for (const m of proposals.measures || []) {
+                      await handleSaveRecord({
+                        collection: 'growth_measurements',
+                        babyId: activeBaby.id,
+                        type: 'growth',
+                        at: m.at || new Date().toISOString(),
+                        weight_g: m.weight ?? null,
+                        length_cm: m.length ?? null,
+                        head_cm: m.head ?? null,
+                        note: m.note || '',
+                      });
+                      added++;
+                    }
+                    for (const a of proposals.appointments || []) {
+                      await handleSaveRecord({
+                        collection: 'appointments',
+                        babyId: activeBaby.id,
+                        type: 'appointment',
+                        at: a.at || new Date().toISOString(),
+                        title: a.title || 'Consulta',
+                        note: a.note || '',
+                      });
+                      added++;
+                    }
+                    return added;
+                  }}
+                  onClearLocalDeviceData={async () => {
+                    for (const r of records) {
+                      await syncEngine.mutateAndEnqueue({
+                        collection: r.collection,
+                        recordId: r.id,
+                        action: 'delete',
+                        deletedAt: new Date().toISOString(),
+                        idempotencyKey: `wipe-${activeNamespace}-${r.id}-${Date.now()}`,
+                      });
+                    }
+                    for (const b of babies) {
+                      await syncEngine.mutateAndEnqueue({
+                        collection: 'babies',
+                        recordId: b.id,
+                        action: 'delete',
+                        deletedAt: new Date().toISOString(),
+                        idempotencyKey: `wipe-baby-${activeNamespace}-${b.id}-${Date.now()}`,
+                      });
+                    }
+                  }}
+                  onDeleteCloudAccountData={async () => {
+                    await cloud.deleteMyCloudAccountData();
+                    await handleSignOut();
+                  }}
+                  onToast={(msg) => showToast(msg)}
+                />
+              </>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Mobile Bottom Navigation (5 primary areas) */}
+      <nav className="bottom-nav" aria-label="Navegação inferior">
+        <button type="button" className={`tab-btn ${nav === 'today' ? 'active' : ''}`} onClick={() => setNav('today')}>
+          <IconToday size={20} /> {t('nav_today')}
+        </button>
+        <button type="button" className={`tab-btn ${nav === 'history' ? 'active' : ''}`} onClick={() => setNav('history')}>
+          <IconHistory size={20} /> {t('nav_history')}
+        </button>
+        <button type="button" className="fab-btn" aria-label={t('nav_quick')} onClick={() => openQuickLog('feed')}>
+          <IconPlus size={24} />
+        </button>
+        <button type="button" className={`tab-btn ${nav === 'analytics' ? 'active' : ''}`} onClick={() => setNav('analytics')}>
+          <IconAnalytics size={20} /> {t('nav_analytics')}
+        </button>
+        <button type="button" className={`tab-btn ${nav === 'more' ? 'active' : ''}`} onClick={() => setNav('more')}>
+          <IconMore size={20} /> {t('nav_more')}
+        </button>
+      </nav>
+
+      {/* Quick Log / Edit Sheet */}
+      {activeBaby && (
+        <QuickLogSheet
+          open={sheetOpen}
+          locale={locale}
+          initialKind={sheetKind}
+          editingRecord={editingRecord}
+          baby={activeBaby}
+          allBabyIds={babies.map((b) => b.id)}
+          lastFeedMl={typeof lastFeed?.ml === 'number' ? lastFeed.ml : null}
+          lastFeedMethod={lastFeed?.method || null}
+          sleepTimerStart={sleepTimers[activeBaby.id] || null}
+          onStartSleepTimer={startSleepTimer}
+          onClose={() => { setSheetOpen(false); setEditingRecord(null); }}
+          onSave={handleSaveRecord}
+        />
+      )}
+
+      {/* Undo Toast (scope-checked so it never writes into another baby/family) */}
+      {toast && (
+        <div className="toast" role="status">
+          <span>{toast.text}</span>
+          {toast.undoRecord && (
+            <button type="button" onClick={() => handleUndoDelete(toast.undoRecord!, toast.undoScopeGen, toast.undoNamespace)}>
+              Desfazer
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

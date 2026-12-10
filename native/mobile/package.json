@@ -5,10 +5,13 @@
   "type": "module",
   "scripts": {
     "prepare:web": "node prepare.mjs",
+    "prepare:universal": "node prepare.mjs --universal",
     "android:init": "npm run prepare:web && cap add android && node patch-android.mjs && cap sync android",
     "android:sync": "npm run prepare:web && node patch-android.mjs && cap sync android",
+    "android:sync:universal": "npm run prepare:universal && cap sync android",
     "ios:init": "npm run prepare:web && cap add ios && cap sync ios",
     "ios:sync": "npm run prepare:web && cap sync ios",
+    "ios:sync:universal": "npm run prepare:universal && cap sync ios",
     "android:open": "cap open android",
     "ios:open": "cap open ios"
   },
