@@ -30,15 +30,34 @@ function fakeOps(overrides) {
     },
     async hash(t) { return require('node:crypto').createHash('sha256').update(t).digest('hex'); },
     async getRequest(k) { return state.requests.get(k) || null; },
-    async saveRequest(k, row) { state.requests.set(k, { ...(state.requests.get(k) || {}), ...row }); },
-    async countRecentAttempts() { return state.attempts; },
-    async recordAttempt() { state.attempts++; },
+    async saveRequest(k, lease, status, summary) {
+      assert.equal(state.requests.get(k).lease, lease);
+      state.requests.set(k, { ...state.requests.get(k), status, summary, lease: null });
+    },
+    async releaseAttempt(k, lease) {
+      const row = state.requests.get(k);
+      await ops.saveRequest(k, lease, 'failed', row.summary);
+    },
+    async beginAttempt(_userId, userHash, key) {
+      const row = state.requests.get(key);
+      if (row && row.user_id_hash !== userHash) return { code: 'conflict' };
+      if (row?.status === 'completed') return { code: 'completed', summary: row.summary };
+      if ([...state.requests.values()].some((r) => r.user_id_hash === userHash && r.lease)) return { code: 'busy' };
+      if (state.attempts >= 3) return { code: 'rate_limited' };
+      const lease = String(++state.attempts);
+      state.requests.set(key, { ...row, lease, user_id_hash: userHash, status: 'in_progress' });
+      return { code: 'claimed', lease, summary: row?.summary };
+    },
     async verifyPassword(_e, pw) { return pw === 'correct horse battery'; },
     async authUserExists(id) { return state.users.has(id); },
-    async purgeAccountData() {
+    async purgeAccountData(_userId, key, lease, tokenHash) {
       if (state.blocked) throw Object.assign(new Error('SOLE_OWNER_WITH_MEMBERS'), { code: 'NU409', details: JSON.stringify([{ familyId: 'f1' }]) });
-      state.purged++;
-      return { ok: true, soloFamiliesDeleted: 1, sharedFamiliesLeft: 1, sharedFamilyRecordsPreserved: true };
+      const row = state.requests.get(key);
+      assert.equal(row.lease, lease);
+      const purge = row.summary?.purge || { ok: true, soloFamiliesDeleted: 1, sharedFamiliesLeft: 1, sharedFamilyRecordsPreserved: true };
+      if (!row.summary?.purge) state.purged++;
+      state.requests.set(key, { ...row, summary: { purge }, token_hash: tokenHash });
+      return purge;
     },
     async revokeSessions() { state.revoked++; },
     async deleteAuthUser(id) {
@@ -117,6 +136,11 @@ async function run() {
     assert.equal(third.status, 200);
     assert.equal(third.body.idempotentReplay, true);
     assert.equal(ops.state.deleted, 1);
+    assert.equal(ops.state.purged, 1);
+    const forged = await Del.runAccountDeletion({ jwt: jwtFor(U1, 25, now), body, nowMs: now }, ops);
+    assert.equal(forged.status, 401);
+    ops.authUserExists = async () => { throw new Error('Auth unavailable'); };
+    await assert.rejects(Del.runAccountDeletion({ jwt: jwtFor(U1, 60, now), body, nowMs: now }, ops), /Auth unavailable/);
   });
 
   await test('Idempotency key belonging to another user is rejected; unknown deleted subject gets 401', async () => {
@@ -127,6 +151,50 @@ async function run() {
     assert.equal(r.body.code, 'IDEMPOTENCY_KEY_CONFLICT');
     const ghost = await Del.runAccountDeletion({ jwt: jwtFor('b0000000-0000-4000-8000-000000000009', 60, now), body: { ...body, idempotencyKey: 'del_other_key_1' }, nowMs: now }, ops);
     assert.equal(ghost.status, 401);
+  });
+
+  await test('Concurrent deletion requests for one account cannot both purge', async () => {
+    const ops = fakeOps();
+    const jwt = jwtFor(U1, 60, now);
+    const results = await Promise.all([
+      Del.runAccountDeletion({ jwt, body, nowMs: now }, ops),
+      Del.runAccountDeletion({ jwt, body: { ...body, idempotencyKey: 'del_second_key' }, nowMs: now }, ops),
+    ]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(ops.state.purged, 1);
+  });
+
+  await test('Trusted push routes only, redirects blocked, and no full-row event accepted', async () => {
+    const { isTrustedPushEndpoint, isFamilyEvent, postPush } = await import('./supabase/functions/_shared/pushTransport.mjs');
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/abc:xyz';
+    for (const bad of [endpoint + '?next=elsewhere', 'http://web.push.apple.com/token',
+      'https://fcm.googleapis.com.example.test/fcm/send/token', 'https://fcm.googleapis.com:443/fcm/send/token',
+      'https://fcm.googleapis.com@127.0.0.1/fcm/send/token', endpoint + '/..', endpoint + '\n']) {
+      assert.equal(isTrustedPushEndpoint(bad), false);
+      await assert.rejects(postPush(bad, {}, () => assert.fail('Made outbound request')));
+    }
+    assert.equal(isTrustedPushEndpoint('https://web.push.apple.com/token'), true);
+    assert.equal(isTrustedPushEndpoint('https://updates.push.services.mozilla.com/wpush/v2/a-_'), true);
+    assert.equal(await postPush(endpoint, {}, async (url, opts) => {
+      assert.equal(url, endpoint);
+      assert.equal(opts.redirect, 'error');
+      return new Response(null, { status: 201 });
+    }), 201);
+    const event = { mode: 'family_update', familyId: U1, actorUserId: U1 };
+    assert.equal(isFamilyEvent(event), true);
+    assert.equal(isFamilyEvent({ ...event, record: { note: 'synthetic' } }), false);
+  });
+
+  await test('Remote import reconciliation checks payload and baby/family links', () => {
+    const { remoteImportRowMatches } = require('./src/v44/migration/legacyMigration.js');
+    const expected = { familyId: 'family', id: 'record', babyId: 'baby', collection: 'care_records',
+      item: { legacyId: 'legacy', recordedAtRaw: '2026-12-10', recordedAtIso: '2026-12-10T00:00:00Z', payload: { ml: 100, kind: 'feed' } } };
+    const row = { family_id: 'family', id: 'record', baby_id: 'baby', legacy_id: 'legacy',
+      recorded_at: '2026-12-10T00:00:00+00:00', recorded_at_raw: '2026-12-10', payload: { kind: 'feed', ml: 100 } };
+    assert.equal(remoteImportRowMatches(row, expected), true);
+    for (const change of [{ baby_id: 'wrong' }, { family_id: 'wrong' }, { payload: { ml: 101, kind: 'feed' } }]) {
+      assert.equal(remoteImportRowMatches({ ...row, ...change }, expected), false);
+    }
   });
 
   await test('Client explains deletion scope (deleted / left / blocking families) before sending', async () => {
@@ -169,7 +237,7 @@ async function run() {
     assert.ok(start > 0);
     const block = app.slice(start, start + 900);
     assert.ok(!block.includes('mutateAndEnqueue'), 'local clear must not enqueue sync deletes');
-    assert.ok(block.includes('purgeNamespaceCache'));
+    assert.ok(block.includes('clearLocalRecords'));
   });
 
   // ---------- 2. Notifications ----------
@@ -327,7 +395,7 @@ async function run() {
 
   // ---------- 4/7. Version & hygiene ----------
   await test('Version metadata, What is New entries and live test scripts contain no credentials', async () => {
-    assert.match(Version.APP_VERSION, /^5\.0\.0/);
+    assert.match(Version.APP_VERSION, /^5\.0\.\d+/);
     assert.ok(Array.isArray(Version.WHATS_NEW) && Version.WHATS_NEW.length >= 3);
     const liveDir = 'tests/live';
     for (const f of fs.readdirSync(liveDir)) {

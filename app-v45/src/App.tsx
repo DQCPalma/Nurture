@@ -1,3 +1,4 @@
+import WebPush from '@v44/notifications/webPush.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Version from '@v44/version.js';
 import Persistence from '@v44/persistence/localAdapter.js';
@@ -677,6 +678,8 @@ export function App() {
   }
 
   async function handleImportAuthorizedLegacyPlan(preview: any): Promise<any> {
+    const familyId = !demoMode && userId ? selectedFamilyId : null;
+    const scope = scopeGenRef.current;
     const checkpointKey = `migration_checkpoint:${activeNamespace}`;
     const savedState = (await persistence.readMeta(checkpointKey)) || { completedKeys: [], idMap: {} };
     const idMap: Record<string, string> = { ...(savedState.idMap || {}) };
@@ -729,14 +732,40 @@ export function App() {
         return false;
       },
       prepareVerification: async () => {
+        if (familyId) {
+          const rows = new Map<string, any>();
+          try {
+            if (scopeGenRef.current !== scope) return rows;
+            await autoSyncRef.current?.syncOnce();
+            for (const [col, items] of Object.entries(preview.plan)) {
+              if (!Array.isArray(items)) continue;
+              const ids = items.map((item) => idMap[mapKeyFor(col, item.legacyId)]).filter(Boolean);
+              const dst = toDstCol(col);
+              for (let offset = 0; offset < ids.length; offset += 50) {
+                if (scopeGenRef.current !== scope) return new Map();
+                const page = await cloud.readImportedRows(familyId, dst, ids.slice(offset, offset + 50));
+                for (const row of page) rows.set(`${dst}:${row.id}`, row);
+              }
+            }
+          } catch {
+            return new Map();
+          }
+          return scopeGenRef.current === scope ? rows : new Map();
+        }
         const persisted = await persistence.readMeta(`sync_engine_v45:${activeNamespace}`);
         const entries: any[] = Array.isArray(persisted?.records) ? persisted.records : [];
         return entries.map(([, v]: any) => v).filter((v: any) => v && !v.deletedAt);
       },
-      verifyPersisted: (col: string, item: any, persistedRecords: any[]) => {
+      verifyPersisted: (col: string, item: any, persistedRecords: any) => {
         const dstCol = toDstCol(col);
         const k = mapKeyFor(col, item.legacyId);
         const expectedId = idMap[k];
+        if (familyId) {
+          return LegacyMigration.remoteImportRowMatches(persistedRecords.get(`${dstCol}:${expectedId}`), {
+            familyId, id: expectedId, collection: dstCol, item,
+            babyId: idMap[item.babyLegacyId || item.payload?.baby || ''],
+          });
+        }
         return persistedRecords.some(
           (r: any) =>
             r.collection === dstCol &&
@@ -785,6 +814,10 @@ export function App() {
             timezone: item.timezone || undefined,
             measured_at: dstCol === 'growth_measurements' ? (item.recordedAtIso || undefined) : undefined,
             measured_at_raw: dstCol === 'growth_measurements' ? (item.recordedAtRaw || p.at || '') : undefined,
+            scheduled_at: dstCol === 'appointments' ? (item.recordedAtIso || undefined) : undefined,
+            scheduled_at_raw: dstCol === 'appointments' ? (item.recordedAtRaw || p.at || '') : undefined,
+            observed_at: dstCol === 'observations' ? (item.recordedAtIso || undefined) : undefined,
+            observed_at_raw: dstCol === 'observations' ? (item.recordedAtRaw || p.at || '') : undefined,
             weight_g: p.weight ?? p.weight_g ?? null,
             length_cm: p.length ?? p.length_cm ?? null,
             head_cm: p.head ?? p.head_cm ?? null,
@@ -797,6 +830,7 @@ export function App() {
         });
       },
     });
+    if (familyId) report.reconciliationMode = 'remote-content';
     // Preserve idMap durably so re-importing the same backup never creates duplicate UUIDs
     await persistence.writeMeta(checkpointKey, {
       completedKeys: report.completedKeys || [],
@@ -877,6 +911,16 @@ export function App() {
     if (autoSyncRef.current) {
       autoSyncRef.current.stop();
       autoSyncRef.current = null;
+    }
+    if (!demoMode && userId && 'serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+      const subscription = await registration?.pushManager?.getSubscription().catch(() => null);
+      const unsubscribed = await subscription?.unsubscribe().catch(() => false);
+      try {
+        await cloud.removePushSubscription(WebPush.getOrCreateDeviceId(localStorage));
+      } catch (error) {
+        if (subscription && !unsubscribed) throw error;
+      }
     }
     await cloud.signOut();
     setUserId(null);
@@ -1721,6 +1765,7 @@ export function App() {
                 {/* V5.0: notifications, account lifecycle, version & what's new */}
                 <div className="more-grid">
                   <PushControls
+                    familyId={selectedFamilyId}
                     locale={locale}
                     cloud={cloud}
                     signedInFamily={Boolean(userId && selectedFamilyId && cloud.isConfigured() && !demoMode)}

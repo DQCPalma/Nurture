@@ -3,7 +3,7 @@
 // Physical-device delivery has NOT been verified yet (see docs/V50_NOTIFICATIONS.md).
 //
 // Invocations (server-to-server only, authenticated by a shared secret header, never by end users):
-//   1. Database Webhook on public.care_records INSERT/UPDATE  -> body { type, table, record }
+//   1. Trusted event producer -> body { mode: "family_update", familyId, actorUserId }
 //      => generic "family history updated" to other caregivers' devices (deduplicated per 5 min).
 //   2. Scheduler (pg_cron + pg_net, or any free cron) every 5 min -> body { mode: "due" }
 //      => sends due reminders scheduled by devices, holds them during quiet hours, expires stale ones.
@@ -15,6 +15,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.1';
 import webpush from 'npm:web-push@3.6.7';
 import '../_shared/webPush.js';
+import { isTrustedPushEndpoint, isFamilyEvent, postPush } from '../_shared/pushTransport.mjs';
 
 // deno-lint-ignore no-explicit-any
 const WebPush = (globalThis as any).NurtureV44.WebPush;
@@ -70,14 +71,15 @@ Deno.serve(async (req: Request) => {
 
   async function sendOne(sub: Recipient['sub'], subscriptionId: string, payload: unknown, ttlSeconds: number, kind: string) {
     if (!WebPush.payloadIsPrivacySafe(payload)) throw new Error('Refusing non-generic payload');
+    if (!isTrustedPushEndpoint(sub.endpoint)) return { delivery: 'failed' };
     let status = 0;
     try {
-      const res = await webpush.sendNotification(
+      const request = webpush.generateRequestDetails(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth_secret } },
         JSON.stringify(payload),
-        { TTL: Math.max(60, ttlSeconds), urgency: kind === 'family_update' ? 'normal' : 'high', topic: kind.replace(/_/g, '-') },
+        { TTL: Math.max(0, ttlSeconds), urgency: kind === 'family_update' ? 'normal' : 'high', topic: kind.replace(/_/g, '-') },
       );
-      status = res.statusCode;
+      status = await postPush(sub.endpoint, request);
     } catch (err) {
       // deno-lint-ignore no-explicit-any
       status = (err as any)?.statusCode || 0;
@@ -86,27 +88,36 @@ Deno.serve(async (req: Request) => {
     return WebPush.classifyPushResponse(status || 599);
   }
 
-  // 1. Family update from a Database Webhook
-  if (body?.table === 'care_records' && body?.record?.family_id) {
-    const familyId = String(body.record.family_id);
-    const actor = String(body.record.updated_by || body.record.created_by || '');
+  async function canDeliver(subscriptionId: string, familyId: string) {
+    const { data, error } = await admin.rpc('nurture_admin_push_allowed',
+      { p_subscription_id: subscriptionId, p_family_id: familyId });
+    return !error && data === true;
+  }
+
+  // Accept only a minimal event from the authenticated producer.
+  if (isFamilyEvent(body)) {
+    const { familyId, actorUserId: actor } = body;
     const { data: members } = await admin.from('family_memberships').select('user_id').eq('family_id', familyId).eq('status', 'active');
     const userIds = (members || []).map((m: { user_id: string }) => m.user_id);
-    if (!userIds.length) return reply(200, { ok: true, sent: 0 });
+    if (!userIds.includes(actor)) return reply(200, { ok: true, sent: 0 });
     const { data: subs } = await admin.from('push_subscriptions').select('id, user_id, device_id, endpoint, p256dh, auth_secret').in('user_id', userIds);
     const recipients: Recipient[] = [];
     for (const s of subs || []) {
       recipients.push({ userId: s.user_id, deviceId: s.device_id, subscriptionId: s.id, prefs: await loadPrefs(s.user_id, s.device_id), sub: s });
     }
-    const plan = WebPush.planFamilyUpdate({ familyId, actorUserId: actor, at: body.record.updated_at || new Date().toISOString(), recipients });
+    const plan = WebPush.planFamilyUpdate({ familyId, actorUserId: actor, at: new Date().toISOString(), recipients });
     let sent = 0;
     for (const item of plan.send) {
       // Insert first: the UNIQUE(user_id, device_id, dedupe_key) constraint is the deduplication guard.
       const { data: row, error } = await admin.from('notification_deliveries')
-        .insert({ user_id: item.userId, device_id: item.deviceId, dedupe_key: item.dedupeKey, kind: 'family_update', expires_at: item.expiresAt })
+        .insert({ user_id: item.userId, device_id: item.deviceId, family_id: familyId, claimed_at: new Date().toISOString(), dedupe_key: item.dedupeKey, kind: 'family_update', expires_at: item.expiresAt })
         .select('id').maybeSingle();
       if (error || !row) continue; // duplicate within bucket -> skip
       const r = recipients.find((x) => x.subscriptionId === item.subscriptionId)!;
+      if (!(await canDeliver(r.subscriptionId, familyId))) {
+        await admin.from('notification_deliveries').update({ status: 'failed' }).eq('id', row.id);
+        continue;
+      }
       const outcome = await sendOne(r.sub, item.subscriptionId, WebPush.buildPayload('family_update', item.locale, row.id), 7200, 'family_update');
       await admin.from('notification_deliveries').update(
         outcome.delivery === 'delivered' ? { status: 'delivered', delivered_at: new Date().toISOString() } : { status: 'failed' },
@@ -117,30 +128,36 @@ Deno.serve(async (req: Request) => {
   }
 
   // 2. Due reminders
-  if (body?.mode === 'due') {
+  if (body?.mode === 'due' && Object.keys(body).length === 1) {
     const nowIso = new Date().toISOString();
     const { data: due } = await admin.from('notification_deliveries')
-      .select('id, user_id, device_id, kind, scheduled_for, expires_at')
-      .eq('status', 'scheduled').lte('scheduled_for', nowIso).order('scheduled_for').limit(200);
+      .select('id, user_id, device_id, family_id, kind, scheduled_for, expires_at')
+      .eq('status', 'scheduled').is('claimed_at', null).lte('scheduled_for', nowIso).order('scheduled_for').limit(200);
     let sent = 0, held = 0, expired = 0;
     for (const d of due || []) {
       const prefs = await loadPrefs(d.user_id, d.device_id);
       const decision = WebPush.decideDueReminder(d, prefs, nowIso);
       if (decision.action === 'hold' || decision.action === 'wait') { held++; continue; }
       if (decision.action === 'expire') {
-        await admin.from('notification_deliveries').update({ status: 'expired' }).eq('id', d.id).eq('status', 'scheduled');
+        await admin.from('notification_deliveries').update({ status: 'expired' }).eq('id', d.id).eq('status', 'scheduled').is('claimed_at', null);
         expired++;
         continue;
       }
       const { data: s } = await admin.from('push_subscriptions').select('id, endpoint, p256dh, auth_secret')
         .eq('user_id', d.user_id).eq('device_id', d.device_id).maybeSingle();
-      if (!s) {
+      // Compare and set in PostgreSQL before the external side effect. An uncertain
+      // provider result is terminal, because repeating it could deliver twice.
+      const { data: claim, error: claimError } = await admin.from('notification_deliveries')
+        .update({ claimed_at: new Date().toISOString() }).eq('id', d.id).eq('status', 'scheduled')
+        .is('claimed_at', null).eq('scheduled_for', d.scheduled_for).eq('expires_at', d.expires_at)
+        .gt('expires_at', new Date().toISOString()).select('id').maybeSingle();
+      if (claimError || !claim) continue;
+      if (!s || !(await canDeliver(s.id, d.family_id))) {
         await admin.from('notification_deliveries').update({ status: 'failed' }).eq('id', d.id);
         continue;
       }
       const ttl = Math.floor((new Date(d.expires_at).getTime() - Date.now()) / 1000);
       const outcome = await sendOne(s, s.id, WebPush.buildPayload(d.kind, prefs.locale, d.id), ttl, d.kind);
-      if (outcome.delivery === 'retry') continue; // stays scheduled; retried next run until it expires
       await admin.from('notification_deliveries').update(
         outcome.delivery === 'delivered' ? { status: 'delivered', delivered_at: new Date().toISOString() } : { status: 'failed' },
       ).eq('id', d.id).eq('status', 'scheduled');

@@ -329,9 +329,10 @@
     }
 
     // V5.0: reminders are computed on the device (deterministic local rules); the server stores kind + time only.
-    async function scheduleReminder({ deviceId, kind, at, dedupeKey, expiresAt }) {
+    async function scheduleReminder({ deviceId, familyId, kind, at, dedupeKey, expiresAt }) {
       return rpc('nurture_schedule_reminder', {
         p_device_id: deviceId,
+        p_family_id: familyId,
         p_kind: kind,
         p_scheduled_for: at,
         p_dedupe_key: dedupeKey,
@@ -389,6 +390,16 @@
           allow_ai_consent: Boolean(allowAiConsent),
         },
       });
+    }
+
+    async function readImportedRows(familyId, collection, ids) {
+      const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+      if (!uuid.test(familyId) || !['babies', 'care_records', 'growth_measurements', 'appointments', 'observations'].includes(collection)
+        || ids.length > 50 || !ids.every((id) => uuid.test(id))) {
+        throw new Error('Invalid reconciliation query');
+      }
+      if (!ids.length) return [];
+      return request(`/rest/v1/${collection}?family_id=eq.${familyId}&id=in.(${ids.join(',')})&deleted_at=is.null`);
     }
 
     // --- Incremental Sync Transports ---
@@ -547,6 +558,7 @@
       deleteFamily,
       savePrivacySettings,
       createSyncTransports,
+      readImportedRows,
       attachAutoSync,
       authorizeLocalTransferToFamily,
       sha256Hex,

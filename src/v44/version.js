@@ -4,7 +4,7 @@
 
   const api = {
     APP_NAME: 'Nurture',
-    APP_VERSION: '5.0.0-rc.1',
+    APP_VERSION: '5.0.1',
     RELEASE_DATE: '2026-12-10',
     CANONICAL_IDB_NAME: 'nurture-universal-local',
     LEGACY_IDB_NAMES: ['nurture-v45-local', 'nurture-v46-local'],

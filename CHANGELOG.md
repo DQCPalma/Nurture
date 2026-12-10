@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0.1
+
+- Keeps the V4.9.2 local-data hotfix. Existing outboxes are preserved and prior device-wipe operations are excluded from remote sync.
+- Restricts Web Push endpoints and family event contents, claims reminders before delivery and checks current recipient access.
+- Serializes account deletion, checkpoints database work and verifies lost-response retries.
+- Checks migrated content against actual family rows. Adds a synthetic PostgreSQL restore drill and Edge Runtime checks.
+- Translates additional backup, privacy and notification controls in Portuguese, English and Spanish.
+
 ## 5.0.0-rc.1 — Commercial Edition (not deployed)
 - Server-side account deletion: Edge Function `delete-account` + atomic `nurture_admin_purge_account_data` (migration 0010); re-authentication, confirmation, idempotency, rate limit, sole-owner protection, retry-safe; client scope explanation and local cache purge.
 - Standards-based Web Push boundaries: per-device subscriptions, delivery ledger (scheduled/delivered/acknowledged/expired/failed), time-zone quiet hours, dedupe, invalid-subscription cleanup, generic payloads, `send-push` dispatcher, SW push handlers. Physical-device delivery NOT verified.

@@ -103,6 +103,26 @@ Actions (`v45-postgres-rls`).
 - **Auth email on accepted invitations:** `caregiver_invitations.invited_email` for invitations the deleted user
   **received** stays on the inviting family's record. This should be reviewed with legal counsel.
 
+## V5.0.1 release gate
+
+- The isolated live-beta client hotfix is commit `9bc0cd1`, deployed as
+  [V4.9.2](https://07a8f3ba.nurture-beta.pages.dev). Cached records are cleared locally.
+  Pending operations are kept, and legacy device-wipe tombstones are quarantined in their outbox.
+  Earlier server-side deletions, if any, need separate review.
+- The dispatcher accepts only an authenticated, minimal family update event
+  `{ mode: "family_update", familyId, actorUserId }`. Do not configure a full-row database webhook.
+  The trusted event producer still needs wiring in a controlled environment.
+  Exact Google, Mozilla and Apple HTTPS routes are supported. Other endpoint variants require review.
+  A reminder is claimed once. Ambiguous provider or transport failures can lose a notification.
+- Reminders require an active membership in their source family. The dispatcher rechecks
+  eligibility before each send. A provider request already in flight cannot be recalled.
+- Account deletion serializes attempts, checkpoints the SQL purge and authorizes lost-response recovery
+  with the original bearer and key after Auth confirms the user is missing.
+- CI restores fixture data to a new PostgreSQL database and compares content and relationships.
+  The fixture has an Auth schema shim. Hosted Auth recovery and physical device delivery remain separate gates.
+- Authorized family migration reads back actual family-scoped rows and checks content and baby links.
+  A mismatch or unavailable remote read leaves verification pending and preserves existing rows.
+
 ## 8. Deployment steps (only after CTO approval)
 1. Back up the database first (`tools/backup/nurture-backup.mjs export --supabase --out <dir outside repo>`), then
    `verify` and `restore --to-sqlite` it.

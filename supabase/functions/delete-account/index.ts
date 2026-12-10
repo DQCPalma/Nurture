@@ -13,7 +13,7 @@
 // The function keeps Supabase's default JWT verification enabled.
 
 import { createClient } from 'npm:@supabase/supabase-js@2.49.1';
-import { runAccountDeletion, RATE_LIMIT_ACTION } from '../_shared/accountDeletion.mjs';
+import { runAccountDeletion } from '../_shared/accountDeletion.mjs';
 
 const ALLOWED_ORIGINS = (Deno.env.get('NURTURE_ALLOWED_ORIGINS') || 'https://nurture-beta.pages.dev')
   .split(',')
@@ -58,59 +58,73 @@ Deno.serve(async (req: Request) => {
   const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
 
-  const result = await runAccountDeletion({ jwt, body }, {
-    async verifyUser(token: string) {
-      const { data, error } = await admin.auth.getUser(token);
-      if (error || !data?.user) return null;
-      return { id: data.user.id, email: data.user.email ?? null, emailConfirmed: Boolean(data.user.email_confirmed_at) };
-    },
-    hash: sha256Hex,
-    async getRequest(key: string) {
-      const { data } = await admin.from('account_deletion_requests').select('user_id_hash, status, summary').eq('idempotency_key', key).maybeSingle();
-      return data ?? null;
-    },
-    async saveRequest(key: string, row: Record<string, unknown>) {
-      const { error } = await admin.from('account_deletion_requests')
-        .upsert({ idempotency_key: key, updated_at: new Date().toISOString(), ...row });
-      if (error) throw error;
-    },
-    async countRecentAttempts(userId: string) {
-      const since = new Date(Date.now() - 3600_000).toISOString();
-      const { count, error } = await admin.from('rate_limit_events').select('id', { count: 'exact', head: true })
-        .eq('user_id', userId).eq('action', RATE_LIMIT_ACTION).gte('created_at', since);
-      if (error) throw error;
-      return count ?? 0;
-    },
-    async recordAttempt(userId: string) {
-      const { error } = await admin.from('rate_limit_events').insert({ user_id: userId, action: RATE_LIMIT_ACTION });
-      if (error) throw error;
-    },
-    async verifyPassword(email: string, password: string) {
-      const probe = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
-      const { data, error } = await probe.auth.signInWithPassword({ email, password });
-      if (error || !data?.session) return false;
-      // Do not leave the verification session behind.
-      await admin.auth.admin.signOut(data.session.access_token, 'local').catch(() => {});
-      return true;
-    },
-    async authUserExists(userId: string) {
-      const { data, error } = await admin.auth.admin.getUserById(userId);
-      return Boolean(data?.user) && !error;
-    },
-    async purgeAccountData(userId: string) {
-      const { data, error } = await admin.rpc('nurture_admin_purge_account_data', { p_user_id: userId });
-      if (error) throw Object.assign(new Error(error.message), { code: error.code, details: error.details });
-      return data;
-    },
-    async revokeSessions(token: string) {
-      const { error } = await admin.auth.admin.signOut(token, 'global');
-      if (error) throw error;
-    },
-    async deleteAuthUser(userId: string) {
-      const { error } = await admin.auth.admin.deleteUser(userId, false);
-      if (error) throw error;
-    },
-  });
+  try {
+    const result = await runAccountDeletion({ jwt, body }, {
+      async verifyUser(token: string) {
+        const { data, error } = await admin.auth.getUser(token);
+        if (error && ![401, 403, 404].includes(error.status ?? 0)) throw error;
+        if (!data?.user) return null;
+        return { id: data.user.id, email: data.user.email ?? null, emailConfirmed: Boolean(data.user.email_confirmed_at) };
+      },
+      hash: sha256Hex,
+      async getRequest(key: string) {
+        const { data, error } = await admin.from('account_deletion_requests')
+          .select('user_id_hash, status, summary, token_hash').eq('idempotency_key', key).maybeSingle();
+        if (error) throw error;
+        return data;
+      },
+      async beginAttempt(userId: string, userHash: string, key: string) {
+        const { data, error } = await admin.rpc('nurture_admin_begin_account_deletion',
+          { p_user_id: userId, p_user_hash: userHash, p_key: key });
+        if (error) throw error;
+        return data;
+      },
+      async saveRequest(key: string, lease: string, status: string, summary: unknown) {
+        const now = new Date().toISOString();
+        const { data, error } = await admin.from('account_deletion_requests')
+          .update({ status, summary, lease: null, leased_until: null, updated_at: now,
+            completed_at: status === 'completed' ? now : null })
+          .eq('idempotency_key', key).eq('lease', lease).select('idempotency_key').maybeSingle();
+        if (error || !data) throw error || new Error('Deletion lease lost');
+      },
+      async releaseAttempt(key: string, lease: string) {
+        const { error } = await admin.from('account_deletion_requests')
+          .update({ status: 'failed', lease: null, leased_until: null })
+          .eq('idempotency_key', key).eq('lease', lease);
+        if (error) throw error;
+      },
+      async verifyPassword(email: string, password: string) {
+        const probe = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
+        const { data, error } = await probe.auth.signInWithPassword({ email, password });
+        if (error || !data?.session) return false;
+        // Do not leave the verification session behind.
+        await admin.auth.admin.signOut(data.session.access_token, 'local').catch(() => {});
+        return true;
+      },
+      async authUserExists(userId: string) {
+        const { data, error } = await admin.auth.admin.getUserById(userId);
+        if (error?.status === 404 && error.code === 'user_not_found') return false;
+        if (error || !data?.user) throw error || new Error('Indeterminate Auth lookup');
+        return true;
+      },
+      async purgeAccountData(userId: string, key: string, lease: string, tokenHash: string) {
+        const { data, error } = await admin.rpc('nurture_admin_checkpoint_account_purge',
+          { p_user_id: userId, p_key: key, p_lease: lease, p_token_hash: tokenHash });
+        if (error) throw Object.assign(new Error(error.message), { code: error.code, details: error.details });
+        return data;
+      },
+      async revokeSessions(token: string) {
+        const { error } = await admin.auth.admin.signOut(token, 'global');
+        if (error) throw error;
+      },
+      async deleteAuthUser(userId: string) {
+        const { error } = await admin.auth.admin.deleteUser(userId, false);
+        if (error) throw error;
+      },
+    });
 
-  return reply(result.status, result.body);
+    return reply(result.status, result.body);
+  } catch {
+    return reply(503, { code: 'DELETION_TEMPORARILY_UNAVAILABLE', error: 'Retry with the same key.' });
+  }
 });

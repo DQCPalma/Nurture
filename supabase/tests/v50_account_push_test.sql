@@ -41,7 +41,7 @@ INSERT INTO public.care_records (id, family_id, baby_id, record_type, recorded_a
 -- V50 TEST 1: anon and authenticated cannot execute service-role-only RPCs or read the deletion ledger
 SET LOCAL ROLE anon;
 DO $$ BEGIN
-  PERFORM public.nurture_register_push_subscription('d', 'web-pwa', 'https://push.example.test/x', repeat('k', 20), repeat('a', 10));
+  PERFORM public.nurture_register_push_subscription('d', 'web-pwa', 'https://fcm.googleapis.com/fcm/send/x', repeat('k', 20), repeat('a', 10));
   RAISE EXCEPTION 'V50 TEST 1 FAILED: anon registered push';
 EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;
 RESET ROLE;
@@ -61,13 +61,13 @@ DO $$ BEGIN
 EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;
 DO $$ BEGIN
   INSERT INTO public.push_subscriptions (user_id, device_id, endpoint, p256dh, auth_secret)
-  VALUES ('a5000000-0000-4000-8000-000000000001', 'raw', 'https://push.example.test/raw', repeat('k', 20), repeat('a', 10));
+  VALUES ('a5000000-0000-4000-8000-000000000001', 'raw', 'https://fcm.googleapis.com/fcm/send/raw', repeat('k', 20), repeat('a', 10));
   RAISE EXCEPTION 'V50 TEST 1 FAILED: direct push_subscriptions insert allowed';
 EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;
 
 -- V50 TEST 2: per-device registration, endpoint hand-over between accounts, self-only visibility, secure removal
-SELECT public.nurture_register_push_subscription('dev-1', 'android-pwa', 'https://push.example.test/ep-1', repeat('k', 20), repeat('a', 10));
-SELECT public.nurture_register_push_subscription('dev-1', 'android-pwa', 'https://push.example.test/ep-1b', repeat('k', 20), repeat('a', 10));
+SELECT public.nurture_register_push_subscription('dev-1', 'android-pwa', 'https://fcm.googleapis.com/fcm/send/ep-1', repeat('k', 20), repeat('a', 10));
+SELECT public.nurture_register_push_subscription('dev-1', 'android-pwa', 'https://fcm.googleapis.com/fcm/send/ep-1b', repeat('k', 20), repeat('a', 10));
 DO $$ BEGIN
   IF (SELECT count(*) FROM public.push_subscriptions) <> 1 THEN RAISE EXCEPTION 'V50 TEST 2 FAILED: re-register must upsert per device'; END IF;
   BEGIN
@@ -80,16 +80,21 @@ DO $$ BEGIN
   IF (SELECT count(*) FROM public.push_subscriptions) <> 0 THEN RAISE EXCEPTION 'V50 TEST 2 FAILED: user 2 sees user 1 subscription'; END IF;
 END $$;
 -- Same browser endpoint signed in by another account: previous owner loses it
-SELECT public.nurture_register_push_subscription('dev-shared', 'web-pwa', 'https://push.example.test/ep-1b', repeat('k', 20), repeat('a', 10));
+SELECT public.nurture_register_push_subscription('dev-shared', 'web-pwa', 'https://fcm.googleapis.com/fcm/send/ep-1b', repeat('k', 20), repeat('a', 10));
 DO $$ DECLARE v JSONB; BEGIN
-  v := public.nurture_schedule_reminder('dev-shared', 'feed_reminder', now() + interval '2 hours', 'feed:2026-12-10T12', NULL);
+  v := public.nurture_schedule_reminder('dev-shared', 'feed_reminder', now() + interval '2 hours', 'feed:2026-12-10T12', 'f5000000-0000-4000-8000-00000000000a', NULL);
   IF v->>'status' <> 'scheduled' THEN RAISE EXCEPTION 'V50 TEST 2 FAILED: reminder not scheduled %', v; END IF;
   BEGIN
-    PERFORM public.nurture_schedule_reminder('dev-shared', 'family_update', now() + interval '1 hour', 'x', NULL);
+    PERFORM public.nurture_schedule_reminder('dev-shared', 'family_update', now() + interval '1 hour', 'x', 'f5000000-0000-4000-8000-00000000000a', NULL);
     RAISE EXCEPTION 'V50 TEST 2 FAILED: client scheduled family_update';
   EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
   BEGIN
-    PERFORM public.nurture_schedule_reminder('not-my-device', 'feed_reminder', now() + interval '1 hour', 'y', NULL);
+    PERFORM public.nurture_schedule_reminder('dev-shared', 'feed_reminder', now() + interval '1 hour', 'unbounded',
+      'f5000000-0000-4000-8000-00000000000a', 'infinity');
+    RAISE EXCEPTION 'Unbounded reminder accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+  BEGIN
+    PERFORM public.nurture_schedule_reminder('not-my-device', 'feed_reminder', now() + interval '1 hour', 'y', 'f5000000-0000-4000-8000-00000000000a', NULL);
     RAISE EXCEPTION 'V50 TEST 2 FAILED: reminder for device without subscription';
   EXCEPTION WHEN no_data_found THEN NULL; END;
 END $$;
@@ -101,6 +106,43 @@ DO $$ BEGIN
   END IF;
   IF (SELECT count(*) FROM public.push_subscriptions WHERE user_id = 'a5000000-0000-4000-8000-000000000002') <> 1 THEN
     RAISE EXCEPTION 'V50 TEST 2 FAILED: new account subscription missing';
+  END IF;
+END $$;
+
+-- Eligibility is family-specific and fails closed on membership or beta revocation.
+DO $$
+DECLARE
+  v_user UUID := 'a5000000-0000-4000-8000-000000000002';
+  v_family UUID := 'f5000000-0000-4000-8000-00000000000a';
+  v_sub UUID;
+BEGIN
+  SELECT id INTO v_sub FROM public.push_subscriptions WHERE user_id = v_user;
+  INSERT INTO public.notification_preferences (user_id, device_id, enabled) VALUES (v_user, 'dev-shared', true);
+  IF NOT public.nurture_admin_push_allowed(v_sub, v_family) THEN RAISE EXCEPTION 'Eligible subscription rejected'; END IF;
+  UPDATE public.family_memberships SET status = 'revoked' WHERE user_id = v_user AND family_id = v_family;
+  IF public.nurture_admin_push_allowed(v_sub, v_family) THEN RAISE EXCEPTION 'Revoked family still eligible'; END IF;
+  UPDATE public.family_memberships SET status = 'active' WHERE user_id = v_user AND family_id = v_family;
+  UPDATE public.beta_allowlist SET enabled = false WHERE email = 'v50-caregiver@example.test';
+  IF public.nurture_admin_push_allowed(v_sub, v_family) THEN RAISE EXCEPTION 'Revoked beta user still eligible'; END IF;
+  UPDATE public.beta_allowlist SET enabled = true WHERE email = 'v50-caregiver@example.test';
+END $$;
+
+DO $$
+DECLARE
+  v_user UUID := 'a5000000-0000-4000-8000-000000000005';
+  v_hash TEXT := repeat('a', 64);
+  v_attempt JSONB;
+BEGIN
+  FOR i IN 1..3 LOOP
+    v_attempt := public.nurture_admin_begin_account_deletion(v_user, v_hash, 'synthetic-delete');
+    IF v_attempt->>'code' <> 'claimed' THEN RAISE EXCEPTION 'Deletion was not claimed'; END IF;
+    IF public.nurture_admin_begin_account_deletion(v_user, v_hash, 'different-key')->>'code' <> 'busy' THEN
+      RAISE EXCEPTION 'Second deletion got an active lease';
+    END IF;
+    UPDATE public.account_deletion_requests SET lease = NULL, leased_until = NULL WHERE idempotency_key = 'synthetic-delete';
+  END LOOP;
+  IF public.nurture_admin_begin_account_deletion(v_user, v_hash, 'synthetic-delete')->>'code' <> 'rate_limited' THEN
+    RAISE EXCEPTION 'Deletion rate limit bypassed';
   END IF;
 END $$;
 

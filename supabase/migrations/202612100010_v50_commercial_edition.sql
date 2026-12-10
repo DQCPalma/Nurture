@@ -10,11 +10,14 @@
 --      used by the `delete-account` Edge Function.
 --
 -- Rollback (only while no production data depends on it):
+--   DROP FUNCTION IF EXISTS public.nurture_admin_checkpoint_account_purge(UUID, TEXT, UUID, TEXT);
+--   DROP FUNCTION IF EXISTS public.nurture_admin_begin_account_deletion(UUID, TEXT, TEXT);
+--   DROP FUNCTION IF EXISTS public.nurture_admin_push_allowed(UUID, UUID);
 --   DROP FUNCTION IF EXISTS public.nurture_admin_purge_account_data(UUID);
 --   DROP FUNCTION IF EXISTS public.nurture_admin_record_push_result(UUID, INTEGER);
 --   DROP FUNCTION IF EXISTS public.nurture_admin_expire_notifications();
 --   DROP FUNCTION IF EXISTS public.nurture_acknowledge_notification(UUID);
---   DROP FUNCTION IF EXISTS public.nurture_schedule_reminder(TEXT, TEXT, TIMESTAMPTZ, TEXT, TIMESTAMPTZ);
+--   DROP FUNCTION IF EXISTS public.nurture_schedule_reminder(TEXT, TEXT, TIMESTAMPTZ, TEXT, UUID, TIMESTAMPTZ);
 --   DROP FUNCTION IF EXISTS public.nurture_register_push_subscription(TEXT, TEXT, TEXT, TEXT, TEXT);
 --   DROP FUNCTION IF EXISTS public.nurture_remove_push_subscription(TEXT);
 --   DROP TABLE IF EXISTS public.account_deletion_requests, public.notification_deliveries, public.push_subscriptions;
@@ -26,7 +29,7 @@ CREATE TABLE IF NOT EXISTS public.push_subscriptions (
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   device_id TEXT NOT NULL CHECK (char_length(trim(device_id)) BETWEEN 1 AND 128),
   platform TEXT NOT NULL DEFAULT 'web-pwa' CHECK (platform IN ('web-pwa', 'android-pwa', 'ios-pwa', 'desktop-pwa')),
-  endpoint TEXT NOT NULL UNIQUE CHECK (endpoint ~ '^https://' AND char_length(endpoint) BETWEEN 16 AND 2048),
+  endpoint TEXT NOT NULL UNIQUE CHECK (endpoint ~ '^https://(fcm\.googleapis\.com/fcm/send/[A-Za-z0-9_:-]+|updates\.push\.services\.mozilla\.com/wpush/v[12]/[A-Za-z0-9_=-]+|web\.push\.apple\.com/[A-Za-z0-9_-]+)$' AND char_length(endpoint) BETWEEN 16 AND 2048),
   p256dh TEXT NOT NULL CHECK (char_length(trim(p256dh)) BETWEEN 16 AND 512),
   auth_secret TEXT NOT NULL CHECK (char_length(trim(auth_secret)) BETWEEN 8 AND 256),
   invalid_count INTEGER NOT NULL DEFAULT 0 CHECK (invalid_count >= 0),
@@ -53,6 +56,8 @@ CREATE TABLE IF NOT EXISTS public.notification_deliveries (
   device_id TEXT NOT NULL CHECK (char_length(trim(device_id)) BETWEEN 1 AND 128),
   dedupe_key TEXT NOT NULL CHECK (char_length(dedupe_key) BETWEEN 1 AND 200),
   kind TEXT NOT NULL CHECK (kind IN ('family_update', 'feed_reminder', 'appointment_reminder', 'sleep_reminder')),
+  family_id UUID REFERENCES public.families(id) ON DELETE CASCADE,
+  claimed_at TIMESTAMPTZ,
   status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'delivered', 'acknowledged', 'expired', 'failed')),
   scheduled_for TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at TIMESTAMPTZ NOT NULL DEFAULT (now() + interval '2 hours'),
@@ -103,10 +108,15 @@ BEGIN
   IF v_uid IS NULL OR public.nurture_is_beta_allowed() IS DISTINCT FROM TRUE THEN
     RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501';
   END IF;
-  IF p_endpoint IS NULL OR p_endpoint !~ '^https://' THEN
-    RAISE EXCEPTION 'Push endpoint must be an https URL' USING ERRCODE = '22023';
+  IF p_endpoint IS NULL OR p_endpoint !~ '^https://(fcm\.googleapis\.com/fcm/send/[A-Za-z0-9_:-]+|updates\.push\.services\.mozilla\.com/wpush/v[12]/[A-Za-z0-9_=-]+|web\.push\.apple\.com/[A-Za-z0-9_-]+)$' THEN
+    RAISE EXCEPTION 'Unsupported push endpoint' USING ERRCODE = '22023';
   END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('push:' || v_uid::text, 0));
   PERFORM public.nurture_assert_rate_limit('push_register', 20);
+  IF (SELECT count(*) FROM public.push_subscriptions WHERE user_id = v_uid) >= 10
+     AND NOT EXISTS (SELECT 1 FROM public.push_subscriptions WHERE user_id = v_uid AND device_id = p_device_id) THEN
+    RAISE EXCEPTION 'Device quota exceeded' USING ERRCODE = '54000';
+  END IF;
 
   DELETE FROM public.push_subscriptions
   WHERE endpoint = p_endpoint
@@ -141,6 +151,7 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501';
   END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('push:' || v_uid::text, 0));
   DELETE FROM public.push_subscriptions WHERE user_id = v_uid AND device_id = p_device_id;
   GET DIAGNOSTICS v_count = ROW_COUNT;
   DELETE FROM public.notification_deliveries
@@ -188,6 +199,7 @@ CREATE OR REPLACE FUNCTION public.nurture_schedule_reminder(
   p_kind TEXT,
   p_scheduled_for TIMESTAMPTZ,
   p_dedupe_key TEXT,
+  p_family_id UUID,
   p_expires_at TIMESTAMPTZ DEFAULT NULL
 )
 RETURNS JSONB
@@ -202,7 +214,14 @@ BEGIN
   IF v_uid IS NULL OR public.nurture_is_beta_allowed() IS DISTINCT FROM TRUE THEN
     RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501';
   END IF;
-  IF p_kind NOT IN ('feed_reminder', 'appointment_reminder', 'sleep_reminder') THEN
+  IF public.nurture_is_family_member(p_family_id) IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF p_expires_at IS NOT NULL AND (p_expires_at <= p_scheduled_for OR p_expires_at > p_scheduled_for + interval '24 hours') THEN
+    RAISE EXCEPTION 'Reminder expiry out of range' USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('push:' || v_uid::text, 0));
+  IF p_kind IS NULL OR p_kind NOT IN ('feed_reminder', 'appointment_reminder', 'sleep_reminder') THEN
     RAISE EXCEPTION 'Unsupported reminder kind' USING ERRCODE = '22023';
   END IF;
   IF p_scheduled_for IS NULL OR p_scheduled_for < now() - interval '5 minutes' OR p_scheduled_for > now() + interval '30 days' THEN
@@ -213,17 +232,42 @@ BEGIN
   END IF;
   PERFORM public.nurture_assert_rate_limit('reminder_schedule', 120);
 
-  INSERT INTO public.notification_deliveries (user_id, device_id, dedupe_key, kind, scheduled_for, expires_at)
-  VALUES (v_uid, p_device_id, p_dedupe_key, p_kind, p_scheduled_for,
+  IF (SELECT count(*) FROM public.notification_deliveries
+      WHERE user_id = v_uid AND status = 'scheduled' AND expires_at > now()) >= 200 THEN
+    RAISE EXCEPTION 'Pending reminder quota exceeded' USING ERRCODE = '54000';
+  END IF;
+  INSERT INTO public.notification_deliveries (user_id, device_id, family_id, dedupe_key, kind, scheduled_for, expires_at)
+  VALUES (v_uid, p_device_id, p_family_id, p_dedupe_key, p_kind, p_scheduled_for,
           COALESCE(p_expires_at, p_scheduled_for + interval '1 hour'))
   ON CONFLICT (user_id, device_id, dedupe_key) DO UPDATE
     SET scheduled_for = EXCLUDED.scheduled_for, expires_at = EXCLUDED.expires_at
     WHERE public.notification_deliveries.status = 'scheduled'
+      AND public.notification_deliveries.claimed_at IS NULL
+      AND public.notification_deliveries.kind = EXCLUDED.kind
+      AND public.notification_deliveries.family_id = EXCLUDED.family_id
   RETURNING * INTO v_row;
 
   RETURN jsonb_build_object('ok', true, 'id', v_row.id, 'status', COALESCE(v_row.status, 'unchanged'));
 END;
 $$;
+
+-- Check revocations at dispatch time using the exact subscription and family.
+CREATE OR REPLACE FUNCTION public.nurture_admin_push_allowed(p_subscription_id UUID, p_family_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.push_subscriptions s
+    JOIN public.family_memberships m ON m.user_id = s.user_id AND m.family_id = p_family_id AND m.status = 'active'
+    JOIN auth.users u ON u.id = s.user_id AND u.email_confirmed_at IS NOT NULL
+    JOIN public.beta_allowlist a ON lower(a.email) = lower(u.email) AND a.enabled
+    JOIN public.notification_preferences p ON p.user_id = s.user_id AND p.device_id = s.device_id AND p.enabled
+    WHERE s.id = p_subscription_id
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.nurture_admin_push_allowed(UUID, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.nurture_admin_push_allowed(UUID, UUID) TO service_role;
 
 -- 4d. SERVICE ROLE ONLY: record a push service response and clean up invalid subscriptions.
 -- 404/410 = subscription gone (delete immediately); other failures delete after 3 consecutive errors.
@@ -288,10 +332,15 @@ CREATE TABLE IF NOT EXISTS public.account_deletion_requests (
   user_id_hash TEXT NOT NULL CHECK (char_length(user_id_hash) = 64),
   status TEXT NOT NULL CHECK (status IN ('in_progress', 'completed', 'blocked_sole_owner', 'failed')),
   summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+  lease UUID,
+  leased_until TIMESTAMPTZ,
+  token_hash TEXT CHECK (char_length(token_hash) = 64),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   completed_at TIMESTAMPTZ
 );
+
+CREATE INDEX IF NOT EXISTS account_deletion_user_idx ON public.account_deletion_requests (user_id_hash);
 
 ALTER TABLE public.account_deletion_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.account_deletion_requests FORCE ROW LEVEL SECURITY;
@@ -416,11 +465,84 @@ BEGIN
 END;
 $$;
 
+-- Serialize attempts across all keys for an account and protect global key ownership.
+CREATE OR REPLACE FUNCTION public.nurture_admin_begin_account_deletion(
+  p_user_id UUID, p_user_hash TEXT, p_key TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_req public.account_deletion_requests;
+  v_lease UUID := gen_random_uuid();
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('delete-user:' || p_user_id::text, 0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('delete-key:' || p_key, 0));
+  SELECT * INTO v_req FROM public.account_deletion_requests WHERE idempotency_key = p_key;
+  IF FOUND AND v_req.user_id_hash <> p_user_hash THEN
+    RETURN jsonb_build_object('code', 'conflict');
+  END IF;
+  IF v_req.status = 'completed' THEN
+    RETURN jsonb_build_object('code', 'completed', 'summary', v_req.summary);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.account_deletion_requests
+             WHERE user_id_hash = p_user_hash AND leased_until > clock_timestamp()) THEN
+    RETURN jsonb_build_object('code', 'busy');
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.account_deletion_requests
+             WHERE user_id_hash = p_user_hash AND idempotency_key <> p_key
+               AND status <> 'completed' AND summary ? 'purge') THEN
+    RETURN jsonb_build_object('code', 'conflict');
+  END IF;
+  IF (SELECT count(*) FROM public.rate_limit_events
+      WHERE user_id = p_user_id AND action = 'account_delete'
+        AND created_at > clock_timestamp() - interval '1 hour') >= 3 THEN
+    RETURN jsonb_build_object('code', 'rate_limited');
+  END IF;
+  INSERT INTO public.rate_limit_events (user_id, action) VALUES (p_user_id, 'account_delete');
+  INSERT INTO public.account_deletion_requests (idempotency_key, user_id_hash, status, lease, leased_until)
+  VALUES (p_key, p_user_hash, 'in_progress', v_lease, clock_timestamp() + interval '10 minutes')
+  ON CONFLICT (idempotency_key) DO UPDATE SET status = 'in_progress', lease = EXCLUDED.lease,
+    leased_until = EXCLUDED.leased_until, updated_at = clock_timestamp();
+  RETURN jsonb_build_object('code', 'claimed', 'lease', v_lease, 'summary', v_req.summary);
+END;
+$$;
+
+-- Commit the purge and recovery checkpoint in the same transaction.
+CREATE OR REPLACE FUNCTION public.nurture_admin_checkpoint_account_purge(
+  p_user_id UUID, p_key TEXT, p_lease UUID, p_token_hash TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_summary JSONB;
+BEGIN
+  SELECT summary -> 'purge' INTO v_summary FROM public.account_deletion_requests
+  WHERE idempotency_key = p_key AND lease = p_lease AND leased_until > clock_timestamp()
+  FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Deletion lease lost' USING ERRCODE = '42501'; END IF;
+  IF v_summary IS NULL THEN
+    v_summary := public.nurture_admin_purge_account_data(p_user_id);
+  END IF;
+  UPDATE public.account_deletion_requests
+  SET summary = jsonb_build_object('purge', v_summary), token_hash = p_token_hash,
+      updated_at = clock_timestamp()
+  WHERE idempotency_key = p_key;
+  RETURN v_summary;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.nurture_admin_begin_account_deletion(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.nurture_admin_checkpoint_account_purge(UUID, TEXT, UUID, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.nurture_admin_begin_account_deletion(UUID, TEXT, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.nurture_admin_checkpoint_account_purge(UUID, TEXT, UUID, TEXT) TO service_role;
+
 -- 6. Strict EXECUTE grants (Supabase grants EXECUTE on new functions to anon/authenticated by default)
 REVOKE ALL ON FUNCTION public.nurture_register_push_subscription(TEXT, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.nurture_remove_push_subscription(TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.nurture_acknowledge_notification(UUID) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.nurture_schedule_reminder(TEXT, TEXT, TIMESTAMPTZ, TEXT, TIMESTAMPTZ) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.nurture_schedule_reminder(TEXT, TEXT, TIMESTAMPTZ, TEXT, UUID, TIMESTAMPTZ) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.nurture_admin_record_push_result(UUID, INTEGER) FROM PUBLIC, authenticated;
 REVOKE ALL ON FUNCTION public.nurture_admin_expire_notifications() FROM PUBLIC, authenticated;
 REVOKE ALL ON FUNCTION public.nurture_admin_purge_account_data(UUID) FROM PUBLIC, authenticated;
@@ -428,7 +550,7 @@ REVOKE ALL ON FUNCTION public.nurture_admin_purge_account_data(UUID) FROM PUBLIC
 GRANT EXECUTE ON FUNCTION public.nurture_register_push_subscription(TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.nurture_remove_push_subscription(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.nurture_acknowledge_notification(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.nurture_schedule_reminder(TEXT, TEXT, TIMESTAMPTZ, TEXT, TIMESTAMPTZ) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.nurture_schedule_reminder(TEXT, TEXT, TIMESTAMPTZ, TEXT, UUID, TIMESTAMPTZ) TO authenticated;
 
 DO $$
 BEGIN
@@ -437,7 +559,7 @@ BEGIN
     REVOKE ALL ON FUNCTION public.nurture_register_push_subscription(TEXT, TEXT, TEXT, TEXT, TEXT) FROM anon;
     REVOKE ALL ON FUNCTION public.nurture_remove_push_subscription(TEXT) FROM anon;
     REVOKE ALL ON FUNCTION public.nurture_acknowledge_notification(UUID) FROM anon;
-    REVOKE ALL ON FUNCTION public.nurture_schedule_reminder(TEXT, TEXT, TIMESTAMPTZ, TEXT, TIMESTAMPTZ) FROM anon;
+    REVOKE ALL ON FUNCTION public.nurture_schedule_reminder(TEXT, TEXT, TIMESTAMPTZ, TEXT, UUID, TIMESTAMPTZ) FROM anon;
     REVOKE ALL ON FUNCTION public.nurture_admin_record_push_result(UUID, INTEGER) FROM anon;
     REVOKE ALL ON FUNCTION public.nurture_admin_expire_notifications() FROM anon;
     REVOKE ALL ON FUNCTION public.nurture_admin_purge_account_data(UUID) FROM anon;

@@ -585,12 +585,44 @@
     };
   }
 
+  function remoteImportRowMatches(row, { familyId, id, collection, item, babyId }) {
+    if (!row || row.deleted_at || row.id !== id || row.family_id !== familyId || row.legacy_id !== item.legacyId) return false;
+    const payload = item.payload || {};
+    const sameTimestamp = (stored, expected) => expected
+      ? Date.parse(stored) === Date.parse(expected)
+      : stored == null;
+    if (collection === 'babies') {
+      return row.name === (item.name || payload.name || 'Beb?') &&
+        row.birth_raw === (item.birthRaw || payload.birth || '') &&
+        sameTimestamp(row.birth_at, item.birthIso) &&
+        row.sex === (payload.sex || 'X') && row.gestation === (payload.gestation || '') &&
+        row.feeding_mode === (payload.feeding || 'mixed') && row.milk_label === (payload.milk || '') &&
+        row.clinical_plan === (payload.clinical || '');
+    }
+    function canonical(value) {
+      if (Array.isArray(value)) return value.map(canonical);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]));
+      }
+      return value;
+    }
+    if (!babyId || row.baby_id !== babyId ||
+        JSON.stringify(canonical(row.payload)) !== JSON.stringify(canonical(payload))) return false;
+    const timeColumn = {
+      care_records: 'recorded_at', growth_measurements: 'measured_at',
+      appointments: 'scheduled_at', observations: 'observed_at',
+    }[collection];
+    return Boolean(timeColumn) && sameTimestamp(row[timeColumn], item.recordedAtIso) &&
+      row[`${timeColumn}_raw`] === (item.recordedAtRaw || payload.at || '');
+  }
+
   const api = {
     isEncryptedEnvelope,
     loadLegacyBackup,
     previewLegacyMigration,
     executeAuthorizedMigration,
     runResumableLegacyImport,
+    remoteImportRowMatches,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

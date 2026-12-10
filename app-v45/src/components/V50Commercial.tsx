@@ -238,6 +238,7 @@ export function VersionCard({ locale }: { locale: Locale }) {
 
 /* ---------------- Web Push controls ---------------- */
 interface PushProps {
+  familyId: string | null;
   locale: Locale;
   cloud: Cloud;
   signedInFamily: boolean;
@@ -260,7 +261,7 @@ function envSupport() {
   });
 }
 
-export function PushControls({ locale, cloud, signedInFamily, records, babies, sleepTimers, onToast }: PushProps) {
+export function PushControls({ locale, cloud, signedInFamily, familyId, records, babies, sleepTimers, onToast }: PushProps) {
   const vapid = (import.meta as any).env?.VITE_VAPID_PUBLIC_KEY || '';
   const support = useMemo(envSupport, []);
   const [subscribed, setSubscribed] = useState(false);
@@ -316,7 +317,7 @@ export function PushControls({ locale, cloud, signedInFamily, records, babies, s
         if (r.type !== 'appointment' || !r.at) continue;
         const at = new Date(r.at).getTime() - 3600e3;
         if (at > now && at < now + 30 * 86400e3) {
-          await cloud.scheduleReminder({ deviceId: dev, kind: 'appointment_reminder', at: new Date(at).toISOString(), dedupeKey: `appt:${r.id}`, expiresAt: r.at });
+          await cloud.scheduleReminder({ deviceId: dev, familyId, kind: 'appointment_reminder', at: new Date(at).toISOString(), dedupeKey: `appt:${r.id}`, expiresAt: r.at });
           count++;
         }
       }
@@ -328,7 +329,7 @@ export function PushControls({ locale, cloud, signedInFamily, records, babies, s
           if (!last) continue;
           const at = new Date(last.at).getTime() + fh * 3600e3;
           if (at > now) {
-            await cloud.scheduleReminder({ deviceId: dev, kind: 'feed_reminder', at: new Date(at).toISOString(), dedupeKey: `feed:${last.id}:${fh}` });
+            await cloud.scheduleReminder({ deviceId: dev, familyId, kind: 'feed_reminder', at: new Date(at).toISOString(), dedupeKey: `feed:${last.id}:${fh}` });
             count++;
           }
         }
@@ -339,7 +340,7 @@ export function PushControls({ locale, cloud, signedInFamily, records, babies, s
         for (const [babyId, startIso] of Object.entries(sleepTimers || {})) {
           const at = new Date(startIso).getTime() + sh * 3600e3;
           if (at > now) {
-            await cloud.scheduleReminder({ deviceId: dev, kind: 'sleep_reminder', at: new Date(at).toISOString(), dedupeKey: `sleep:${babyId}:${startIso}` });
+            await cloud.scheduleReminder({ deviceId: dev, familyId, kind: 'sleep_reminder', at: new Date(at).toISOString(), dedupeKey: `sleep:${babyId}:${startIso}` });
             count++;
           }
         }
