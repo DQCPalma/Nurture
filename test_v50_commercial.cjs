@@ -398,7 +398,7 @@ async function run() {
 
   // ---------- 4/7. Version & hygiene ----------
   await test('Version metadata, What is New entries and live test scripts contain no credentials', async () => {
-    assert.match(Version.APP_VERSION, /^5\.0\.\d+/);
+    assert.match(Version.APP_VERSION, /^5\.\d+\.\d+/);
     assert.ok(Array.isArray(Version.WHATS_NEW) && Version.WHATS_NEW.length >= 3);
     const liveDir = 'tests/live';
     for (const f of fs.readdirSync(liveDir)) {

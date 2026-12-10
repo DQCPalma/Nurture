@@ -9,6 +9,7 @@ import Platform from '@v44/platform/adapters.js';
 import type { BabyProfile, CareRecordItem, ConflictItem, FamilySummary, FeedMethod, NavTab, ThemeMode } from './types';
 import { detectLocale, saveLocale, translate, type Locale } from './lib/i18n';
 import { AccountLifecycle, PushControls, VersionCard, WhatsNewDialog } from './components/V50Commercial';
+import { NutritionDashboard } from './components/NutritionDashboard';
 import {
   buildDailySeries,
   buildSyntheticDemoSeed,
@@ -117,7 +118,11 @@ function recordIcon(type: CareRecordItem['type']) {
 }
 
 export function App() {
-  const initialDemo = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1';
+  const SYNTHETIC_PREVIEW_LOCKED =
+    import.meta.env.VITE_SYNTHETIC_PREVIEW === '1' || import.meta.env.VITE_SYNTHETIC_PREVIEW === 'true';
+  const initialDemo =
+    SYNTHETIC_PREVIEW_LOCKED ||
+    (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1');
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
@@ -209,15 +214,15 @@ export function App() {
     }
   }, [demoMode]);
 
-  const cloud = useMemo(
-    () =>
-      SupabaseCloud.createSupabaseCloudAdapter({
-        url: import.meta.env.VITE_SUPABASE_URL || '',
-        anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || '',
-        persistence,
-      }),
-    [persistence]
-  );
+  const cloud = useMemo(() => {
+    const blocked = SYNTHETIC_PREVIEW_LOCKED || demoMode;
+    return SupabaseCloud.createSupabaseCloudAdapter({
+      url: blocked ? '' : import.meta.env.VITE_SUPABASE_URL || '',
+      anonKey: blocked ? '' : import.meta.env.VITE_SUPABASE_ANON_KEY || '',
+      syntheticOnly: blocked,
+      persistence,
+    });
+  }, [persistence, SYNTHETIC_PREVIEW_LOCKED, demoMode]);
 
   // Strict namespace isolation: demo vs local vs account+family
   const activeNamespace = demoMode
@@ -1018,8 +1023,10 @@ export function App() {
       <main className="main-area" id="main-content" tabIndex={-1}>
         {demoMode && (
           <div className="demo-strip" role="status">
-            <span>{t('demo_strip')}</span>
-            <button type="button" className="btn ghost" onClick={() => setDemoMode(false)}>{t('exit_demo')}</button>
+            <span>{SYNTHETIC_PREVIEW_LOCKED ? t('ni_demo_locked') : t('demo_strip')}</span>
+            {!SYNTHETIC_PREVIEW_LOCKED && (
+              <button type="button" className="btn ghost" onClick={() => setDemoMode(false)}>{t('exit_demo')}</button>
+            )}
           </div>
         )}
 
@@ -1284,75 +1291,17 @@ export function App() {
               </>
             )}
 
-            {/* TAB 3: ANALYTICS */}
+            {/* TAB 3: NUTRITION INTELLIGENCE & ANALYTICS (V5.1) */}
             {nav === 'analytics' && activeBaby && (
-              <>
-                <header className="page-head">
-                  <div>
-                    <h1 className="page-title">{t('analytics_title')}</h1>
-                    <p className="page-sub">{activeBaby.name} · médias e tendências reais</p>
-                  </div>
-                </header>
-
-                <section className="card">
-                  <div className="card-head">
-                    <h2 className="card-title">{t('milk_per_day')}</h2>
-                    <span className="muted">{t('last_7_days')}</span>
-                  </div>
-                  {(() => {
-                    const maxMl = Math.max(1, ...dailySeries.map((d) => d.ml));
-                    return (
-                      <div className="chart-bars" role="img" aria-label="Gráfico de leite por dia nos últimos 7 dias">
-                        {dailySeries.map((d) => (
-                          <div key={d.day} className="chart-col">
-                            <span className="chart-val">{d.ml > 0 ? d.ml : '—'}</span>
-                            <div className="chart-bar" style={{ height: `${Math.max(4, Math.round((d.ml / maxMl) * 80))}px`, opacity: d.ml > 0 ? 1 : 0.2 }} />
-                            <span className="chart-lbl">{d.label.split(' ')[0]}</span>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })()}
-                </section>
-
-                <section className="card">
-                  <div className="card-head">
-                    <h2 className="card-title">{t('daily_summary')}</h2>
-                  </div>
-                  <ul className="timeline">
-                    {dailySeries.slice().reverse().map((d) => (
-                      <li key={d.day} className="timeline-item">
-                        <span className="timeline-title">{d.label}</span>
-                        <span className="timeline-meta">
-                          {d.feeds} tomas{d.ml > 0 ? ` (${d.ml} ml)` : ''} · {d.diapers} fraldas · sono {d.sleepMin > 0 ? formatDuration(d.sleepMin) : '—'}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-
-                <section className="card">
-                  <div className="card-head">
-                    <h2 className="card-title">Crescimento &amp; referência OMS</h2>
-                    <button type="button" className="btn ghost" onClick={() => openQuickLog('growth')}>+ Medição</button>
-                  </div>
-                  {latestGrowth ? (
-                    <>
-                      <p style={{ margin: '0 0 6px' }}>
-                        <strong>{latestGrowth.weight_g ? `${(latestGrowth.weight_g / 1000).toFixed(2)} kg` : '—'}</strong>
-                        {latestGrowth.length_cm ? ` · ${latestGrowth.length_cm} cm` : ''}
-                        {latestGrowth.head_cm ? ` · PC ${latestGrowth.head_cm} cm` : ''}
-                        {whoPercentile !== null ? ` · Percentil OMS P${whoPercentile}` : ''}
-                      </p>
-                      <p className="muted" style={{ margin: 0 }}>
-                        {t('who_disclaimer')}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="muted" style={{ margin: 0 }}>Sem medições de crescimento registadas.</p>
-                  )}
-                </section>
-              </>
+              <NutritionDashboard
+                baby={activeBaby}
+                records={babyRecords}
+                latestGrowth={latestGrowth}
+                whoPercentile={whoPercentile}
+                locale={locale}
+                onLogGrowth={() => openQuickLog('growth')}
+                onLogFeed={() => openQuickLog('feed')}
+              />
             )}
 
             {/* TAB 4: MORE (Babies, Family Sharing, Theme, Demo, Legacy parity note) */}
@@ -1680,9 +1629,11 @@ export function App() {
                       {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
                       {t('switch_to')} {theme === 'light' ? 'Orbit Dark' : 'Nurture Light'}
                     </button>
-                    <button type="button" className="btn" onClick={() => setDemoMode((v) => !v)}>
-                      {demoMode ? t('demo_off') : t('demo_on')}
-                    </button>
+                    {!SYNTHETIC_PREVIEW_LOCKED && (
+                      <button type="button" className="btn" onClick={() => setDemoMode((v) => !v)}>
+                        {demoMode ? t('demo_off') : t('demo_on')}
+                      </button>
+                    )}
                   </div>
                 </section>
 

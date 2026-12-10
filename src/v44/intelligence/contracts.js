@@ -18,6 +18,10 @@
   const SOURCES = {
     user_records: 'Your own logged records (descriptive only)',
     who_growth_standards: 'WHO Child Growth Standards (2006)',
+    who_iycf: 'WHO & UNICEF Infant and Young Child Feeding Guidance (2023)',
+    nhs_formula_feeding: 'NHS Start for Life — Infant Formula & Feeding Guidance (2023)',
+    aap_infant_nutrition: 'AAP Policy Statement on Breastfeeding and Infant Nutrition (2022–2023)',
+    espghan_preterm_term: 'ESPGHAN Enteral Nutrition in Preterm & Term Infants (2017–2022)',
     aap_safe_sleep: 'AAP Safe Sleep recommendations (2022)',
     cdc_milestones: 'CDC Developmental Milestones (2022 revision)',
     dgs_pt_child_health: 'DGS Programa Nacional de Saúde Infantil e Juvenil (PT)',

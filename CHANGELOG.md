@@ -1,5 +1,24 @@
 # Changelog
 
+## 5.1.0-rc.1 — Nutrition & Feeding Intelligence (not deployed to production)
+
+- **P0 Release housekeeping:**
+  - Fixed the isolated V4.9.2 hotfix CI version assertion (`hotfix/v491-local-data`, commit `bd46fc5`).
+  - Verified pending legitimate outbox operations remain preserved across `clearLocalRecords()` while legacy `wipe-` tombstones remain quarantined.
+  - Enforced structural synthetic preview isolation (`VITE_SYNTHETIC_PREVIEW=1` + `syntheticOnly` cloud adapter guard) so synthetic previews cannot connect to the production database.
+  - Updated stale V5.0 release documentation (`docs/V50_COMMERCIAL_EDITION.md`, `docs/INTELLIGENCE_ARCHITECTURE.md`).
+- **P1 Nutrition Intelligence Engine (`src/v44/intelligence/nutritionEngine.js`):**
+  - Deterministic, offline-first analytics: rolling 24 h vs. calendar-day intake, formula/expressed/breastfeeding/mixed feeding (never estimating breastfeeding ml), daily ml and ml/kg using latest valid weight, average volume/frequency/intervals, 3/7/14/30-day trends, day/night split, descriptive historical weight × intake pairing, missing/incomplete day and stale-weight detection, preterm corrected age, and IANA timezone/DST accuracy.
+- **P2 Evidence-based clinical knowledge registry (`src/v44/intelligence/nutritionKnowledge.js`):**
+  - Versioned (`2026.12-v5.1`) educational registry citing WHO, NHS, AAP, ESPGHAN, and Portuguese DGS with publication date, population, applicability, and limitations; strictly non-prescriptive and non-diagnostic.
+- **P3 Local explainable insights (`src/v44/intelligence/nutritionInsights.js`):**
+  - Transparent PT-PT / EN / ES-ES insights validated against `IntelligenceContracts.validateInsight` with expandable underlying data and record counts. Zero external AI APIs.
+- **P4 Nutrition Dashboard (`app-v45/src/components/NutritionDashboard.tsx`):**
+  - Responsive mobile/tablet/desktop dashboard in Nurture Light and Orbit Dark with interactive period/metric charts, day inspector, feeding timeline, weight-adjusted analytics, daily/weekly summaries, clearly separated clinical references, and complete PT/EN/ES translations.
+- **P5 Tests & docs:**
+  - Added `test_v51_nutrition.cjs` (10 suites) and `tests/browser/v51_nutrition_smoke.mjs` (4 headless Chrome checks across PT/EN/ES and mobile/tablet/desktop), plus `docs/NUTRITION_ARCHITECTURE.md`.
+  - No production database migrations, no Edge Function deployments, no external AI, no paid infrastructure.
+
 ## 5.0.1
 
 - Keeps the V4.9.2 local-data hotfix. Existing outboxes are preserved and prior device-wipe operations are excluded from remote sync.

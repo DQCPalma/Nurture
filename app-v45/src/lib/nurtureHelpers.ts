@@ -199,7 +199,6 @@ export function buildDailySeries(records: CareRecordItem[], days = 7) {
  */
 export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: CareRecordItem[] } {
   const now = Date.now();
-  const H = 3600000;
   const D = 86400000;
   const b1 = 'demo-baby-1';
   const b2 = 'demo-baby-2';
@@ -218,33 +217,44 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
     {
       id: b2,
       name: 'Tomás Demo',
-      birth: new Date(now - 140 * D).toISOString().slice(0, 16),
+      birth: new Date(now - 95 * D).toISOString().slice(0, 16),
       sex: 'M',
-      gestation: '40',
+      gestation: '35+2',
       feeding: 'formula',
       milk: 'Fórmula Exemplo 1',
+      clinical: 'Exemplo sintético de bebé prematuro (idade corrigida).',
     },
   ];
 
   const records: CareRecordItem[] = [];
   let seq = 1;
-  for (let d = 6; d >= 0; d--) {
-    const feedHours = [2, 6, 9, 13, 17, 21];
-    for (const hr of feedHours) {
+
+  // Baby 1 (Inês Demo): 14 days of realistic mixed feeding (formula + expressed + unmeasured direct breastfeeds)
+  for (let d = 13; d >= 0; d--) {
+    const feedSlots = [
+      { hr: 2, min: 15, method: 'breast' as FeedMethod, ml: null, minutes: 16 },
+      { hr: 6, min: 10, method: 'expressed' as FeedMethod, ml: d < 5 ? 115 : 100, minutes: null },
+      { hr: 9, min: 30, method: 'formula' as FeedMethod, ml: d < 5 ? 120 : 105, minutes: null },
+      { hr: 13, min: 5, method: 'breast' as FeedMethod, ml: null, minutes: 18 },
+      { hr: 16, min: 45, method: 'expressed' as FeedMethod, ml: d < 5 ? 115 : 100, minutes: null },
+      { hr: 20, min: 30, method: 'formula' as FeedMethod, ml: d < 5 ? 125 : 110, minutes: null },
+    ];
+    for (const slot of feedSlots) {
       const t = new Date(now - d * D);
-      t.setHours(hr, (hr * 7) % 50, 0, 0);
+      t.setHours(slot.hr, slot.min, 0, 0);
       if (t.getTime() > now - 15 * 60000) continue;
-      const ml = 105 + ((d + hr) % 4) * 10;
+      const jitter = ((d + slot.hr) % 3) * 5;
       records.push({
         id: `demo-feed-${seq++}`,
         collection: 'care_records',
         babyId: b1,
         type: 'feed',
         at: t.toISOString(),
-        method: hr % 2 === 0 ? 'expressed' : 'formula',
-        ml,
-        diaper: hr % 6 === 0 ? 'both' : 'wet',
-        caregiver: hr % 2 === 0 ? 'Mãe (Demo)' : 'Pai (Demo)',
+        method: slot.method,
+        ml: slot.ml !== null ? slot.ml + jitter : null,
+        minutes: slot.minutes,
+        diaper: slot.hr % 6 === 0 ? 'both' : 'wet',
+        caregiver: slot.method === 'formula' ? 'Pai (Demo)' : 'Mãe (Demo)',
         note: '',
       });
     }
@@ -283,28 +293,43 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
     });
   });
 
-  // A couple of records for Baby 2 to prove multi-baby filtering
-  records.push({
-    id: `demo-b2-feed-1`,
-    collection: 'care_records',
-    babyId: b2,
-    type: 'feed',
-    at: new Date(now - 2 * H).toISOString(),
-    method: 'formula',
-    ml: 150,
-    diaper: 'wet',
-    caregiver: 'Pai (Demo)',
-  });
-  records.push({
-    id: `demo-b2-growth-1`,
-    collection: 'growth_measurements',
-    babyId: b2,
-    type: 'growth',
-    at: new Date(now - 5 * D).toISOString(),
-    weight_g: 6850,
-    length_cm: 63.5,
-    head_cm: 41.2,
-    caregiver: 'Consulta (Demo)',
+  // Baby 2 (Tomás Demo): 14 days of formula feeding + 3 weights (demonstrates preterm corrected age & ml/kg)
+  for (let d = 13; d >= 0; d--) {
+    const hours = [3, 7, 11, 15, 19, 23];
+    for (const hr of hours) {
+      const t = new Date(now - d * D);
+      t.setHours(hr, 20, 0, 0);
+      if (t.getTime() > now - 15 * 60000) continue;
+      records.push({
+        id: `demo-b2-feed-${seq++}`,
+        collection: 'care_records',
+        babyId: b2,
+        type: 'feed',
+        at: t.toISOString(),
+        method: 'formula',
+        ml: 120 + ((d + hr) % 3) * 10,
+        diaper: hr % 2 === 1 ? 'wet' : 'both',
+        caregiver: 'Pai (Demo)',
+      });
+    }
+  }
+  [
+    { daysAgo: 60, w: 2950, l: 48.0, h: 33.8 },
+    { daysAgo: 28, w: 3920, l: 52.4, h: 36.1 },
+    { daysAgo: 4, w: 4780, l: 56.0, h: 38.0 },
+  ].forEach((g) => {
+    records.push({
+      id: `demo-b2-growth-${seq++}`,
+      collection: 'growth_measurements',
+      babyId: b2,
+      type: 'growth',
+      at: new Date(now - g.daysAgo * D).toISOString(),
+      weight_g: g.w,
+      length_cm: g.l,
+      head_cm: g.h,
+      caregiver: 'Consulta (Demo)',
+      note: 'Valor fictício',
+    });
   });
 
   return { babies, records };
