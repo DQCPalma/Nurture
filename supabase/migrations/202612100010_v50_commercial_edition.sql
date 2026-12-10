@@ -12,6 +12,7 @@
 -- Rollback (only while no production data depends on it):
 --   DROP FUNCTION IF EXISTS public.nurture_admin_checkpoint_account_purge(UUID, TEXT, UUID, TEXT);
 --   DROP FUNCTION IF EXISTS public.nurture_admin_begin_account_deletion(UUID, TEXT, TEXT);
+--   DROP FUNCTION IF EXISTS public.nurture_admin_claim_reminder(UUID, TIMESTAMPTZ, TIMESTAMPTZ);
 --   DROP FUNCTION IF EXISTS public.nurture_admin_push_allowed(UUID, UUID);
 --   DROP FUNCTION IF EXISTS public.nurture_admin_purge_account_data(UUID);
 --   DROP FUNCTION IF EXISTS public.nurture_admin_record_push_result(UUID, INTEGER);
@@ -250,6 +251,26 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', v_row.id, 'status', COALESCE(v_row.status, 'unchanged'));
 END;
 $$;
+
+-- Compare and set before attempting the provider request.
+CREATE OR REPLACE FUNCTION public.nurture_admin_claim_reminder(
+  p_id UUID, p_scheduled_for TIMESTAMPTZ, p_expires_at TIMESTAMPTZ
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $$
+BEGIN
+  UPDATE public.notification_deliveries
+  SET claimed_at = clock_timestamp()
+  WHERE id = p_id AND status = 'scheduled' AND claimed_at IS NULL
+    AND scheduled_for = p_scheduled_for AND scheduled_for <= clock_timestamp()
+    AND expires_at = p_expires_at AND expires_at > clock_timestamp();
+  RETURN FOUND;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.nurture_admin_claim_reminder(UUID, TIMESTAMPTZ, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.nurture_admin_claim_reminder(UUID, TIMESTAMPTZ, TIMESTAMPTZ) TO service_role;
 
 -- Check revocations at dispatch time using the exact subscription and family.
 CREATE OR REPLACE FUNCTION public.nurture_admin_push_allowed(p_subscription_id UUID, p_family_id UUID)

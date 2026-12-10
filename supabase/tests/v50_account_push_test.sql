@@ -148,6 +148,26 @@ BEGIN
   END IF;
 END $$;
 
+DO $$
+DECLARE
+  v_id UUID;
+  v_due TIMESTAMPTZ := now() - interval '1 minute';
+  v_expiry TIMESTAMPTZ := now() + interval '1 hour';
+BEGIN
+  INSERT INTO public.notification_deliveries (user_id, device_id, dedupe_key, kind, scheduled_for, expires_at)
+  VALUES ('a5000000-0000-4000-8000-000000000002', 'dev-shared', 'claim-once', 'feed_reminder', v_due, v_expiry)
+  RETURNING id INTO v_id;
+  IF public.nurture_admin_claim_reminder(v_id, v_due, v_expiry + interval '1 second') THEN
+    RAISE EXCEPTION 'Stale dispatcher snapshot claimed a changed reminder';
+  END IF;
+  IF NOT public.nurture_admin_claim_reminder(v_id, v_due, v_expiry) THEN
+    RAISE EXCEPTION 'Due reminder could not be claimed';
+  END IF;
+  IF public.nurture_admin_claim_reminder(v_id, v_due, v_expiry) THEN
+    RAISE EXCEPTION 'A second dispatcher claimed the reminder';
+  END IF;
+END $$;
+
 -- V50 TEST 3: invalid subscription cleanup (410 removes; 3 consecutive 5xx removes) and expiry/ack lifecycle
 DO $$
 DECLARE v_sub UUID; v_del UUID; v_res JSONB;

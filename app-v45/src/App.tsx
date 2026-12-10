@@ -1440,7 +1440,7 @@ export function App() {
                     <>
                       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
                         <span className="muted">Sessão: <strong>{userEmail}</strong></span>
-                        <button type="button" className="btn" onClick={handleSignOut}>{t('sign_out')}</button>
+                        <button type="button" className="btn" onClick={() => handleSignOut().catch(() => setCloudMessage(t('auth_signout_retry')))}>{t('sign_out')}</button>
                       </div>
 
                       {families.length > 0 ? (

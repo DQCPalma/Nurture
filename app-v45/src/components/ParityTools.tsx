@@ -54,7 +54,8 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
   onDeleteCloudAccountData,
   onToast,
 }) => {
-  const t = (k: string) => translate(locale, k);
+  const t = (key: string, fields: Record<string, string | number> = {}) =>
+    translate(locale, key).replace(/\{(\w+)\}/g, (match, field) => String(fields[field] ?? match));
   const entitlements = useMemo(() => Entitlements.createEntitlements({ edition: 'beta-free' }), []);
   const [reportDays, setReportDays] = useState<number | null>(14);
   const [vaultPass, setVaultPass] = useState('');
@@ -93,7 +94,6 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
     [records, activeBaby]
   );
   const knowledgeTopics = useMemo(() => searchKnowledge(knowledgeQuery), [knowledgeQuery]);
-  const pushCaps = useMemo(() => Platform.getFamilyPushCapabilities(), []);
 
   async function handlePdf() {
     if (!activeBaby) return;
@@ -120,7 +120,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
       const prev = await previewLegacyBackupImport(importText, importPass, nextRes);
       setImportPreview(prev);
       setToolMsg(
-        `Pré-visualização: ${prev.counts.babies} bebé(s), ${prev.counts.totalRecords} registo(s), ${prev.blockingIssues.length} pendência(s) por resolver.`
+        t('parity_preview_counts', { babies: prev.counts.babies, records: prev.counts.totalRecords, issues: prev.blockingIssues.length })
       );
     } catch (err) {
       setToolMsg(err instanceof Error ? err.message : t('parity_import_error'));
@@ -146,9 +146,9 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
       setAuthorizeImport(false);
       setResolutionState({ timezoneMap: {}, rekeyIds: {}, reassignOrphanBaby: {}, correctedTimestamps: {}, babyNameDecisions: {} });
       setImportText('');
-      onToast(`Migração reconciliada: ${report.importedCount} importado(s), ${report.skippedResumedCount} retomado(s).`);
+      onToast(t('parity_import_success', { imported: report.importedCount, resumed: report.skippedResumedCount }));
     } else {
-      onToast(`Migração parcial (${report?.failedCount || 0} erro(s)). Podes retomar sem duplicados.`);
+      onToast(t('parity_import_partial', { errors: report?.failedCount || 0 }));
     }
   }
 
@@ -160,7 +160,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
       setDocText(text);
       setDocEngine(engine);
       setDocResult(parseLocalDocument(text, activeBaby));
-      onToast(`Documento lido localmente (${engine}). Revê antes de aplicar.`);
+      onToast(t('parity_doc_loaded', { engine }));
     } catch (err) {
       setToolMsg(err instanceof Error ? err.message : t('parity_doc_error'));
     } finally {
@@ -248,8 +248,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
           {importPreview && (
             <div style={{ marginTop: 10, padding: 12, borderRadius: 12, background: 'var(--surface-2)' }}>
               <p className="muted" style={{ margin: '0 0 8px' }}>
-                {importPreview.counts.babies} bebé(s) · {importPreview.counts.totalRecords} registo(s) ·{' '}
-                <strong>{importPreview.blockingIssues.length} pendência(s) por resolver</strong>
+                {t('parity_preview_counts', { babies: importPreview.counts.babies, records: importPreview.counts.totalRecords, issues: importPreview.blockingIssues.length })}
               </p>
 
               {/* Concrete record-specific resolution inputs (never mere acknowledgement) */}
@@ -335,7 +334,11 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
           )}
           {reconciliationReport && (
             <p className="muted" style={{ marginTop: 8 }}>
-              Reconciliação ({reconciliationReport.batchId}): esperados {reconciliationReport.expectedTotal} · importados {reconciliationReport.importedCount} · retomados {reconciliationReport.skippedResumedCount} · falhas {reconciliationReport.failedCount} · estado: <strong>{reconciliationReport.reconciled ? 'OK' : t('parity_import_pending')}</strong>.
+              {t('parity_reconciliation', {
+                batch: reconciliationReport.batchId, expected: reconciliationReport.expectedTotal,
+                imported: reconciliationReport.importedCount, resumed: reconciliationReport.skippedResumedCount,
+                failed: reconciliationReport.failedCount, state: reconciliationReport.reconciled ? 'OK' : t('parity_import_pending'),
+              })}
             </p>
           )}
         </div>
@@ -379,10 +382,12 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
         {docResult && (
           <div style={{ marginTop: 10, padding: 10, borderRadius: 10, background: 'var(--surface-2)' }}>
             <p className="muted" style={{ margin: '0 0 8px' }}>
-              {docEngine ? `Motor local: ${docEngine} · ` : ''}
-              Propostas para revisão: <strong>{docResult.proposals?.entries?.length || 0}</strong> registo(s),{' '}
-              <strong>{docResult.proposals?.measures?.length || 0}</strong> medição(ões),{' '}
-              <strong>{docResult.proposals?.appointments?.length || 0}</strong> consulta(s).
+              {docEngine ? t('parity_doc_engine', { engine: docEngine }) : ''}
+              {t('parity_doc_proposals', {
+                records: docResult.proposals?.entries?.length || 0,
+                measures: docResult.proposals?.measures?.length || 0,
+                appointments: docResult.proposals?.appointments?.length || 0,
+              })}
             </p>
             <button
               type="button"
@@ -392,7 +397,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                 const applied = await onApplyDocProposals(docResult.proposals);
                 setDocResult(null);
                 setDocText('');
-                onToast(`${applied} proposta(s) aplicadas após a tua revisão.`);
+                onToast(t('parity_doc_applied', { count: applied }));
               }}
             >
               {t('parity_doc_apply')}
@@ -470,7 +475,6 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
           </button>
         </div>
         <p className="muted" style={{ margin: 0 }}>
-          Notificações push familiares: <strong>não ativas nesta beta</strong> ({pushCaps.liveDeliveryVerified ? 'verificado' : 'em validação'}).
           {t('parity_independent_alarm')}
         </p>
       </section>
@@ -505,7 +509,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
           <span className="pill">v{Version.APP_VERSION} · {entitlements.edition}</span>
         </div>
         <p className="muted" style={{ marginTop: 0 }}>
-          Edição gratuita ({entitlements.paymentsEnabled ? 'pago' : 'sem pagamentos'} · IA externa desativada). Consentimento: <code>v4.9-draft-1</code> (pendente revisão jurídica).{' '}
+          {t('parity_privacy_beta')}{' '}
           <a href="../privacy/" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>{t('parity_privacy_link')}</a>.
         </p>
         <div className="row" style={{ marginBottom: 10 }}>
@@ -579,7 +583,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
           )}
         </div>
         <p className="muted" style={{ margin: 0 }}>
-          <strong>Android / Desktop:</strong> botão Instalar ou menu do navegador · <strong>iPhone/iPad (Safari):</strong> Partilhar → Adicionar ao ecrã principal.
+          {t('parity_install_help')}
         </p>
       </section>
 

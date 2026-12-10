@@ -84,15 +84,16 @@ jobs:
           PGPASSWORD: testpassword
           PGHOST: localhost
           PGUSER: postgres
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           # Commit the synthetic fixture only in a dedicated clone on this disposable CI service.
           createdb -T nurture_test nurture_drill_source
           sed 's/^ROLLBACK;$/COMMIT;/' supabase/tests/v50_account_push_test.sql |
             psql -d nurture_drill_source -v ON_ERROR_STOP=1 > /dev/null
-          pg_dump --format=custom --file="$RUNNER_TEMP/nurture-drill.dump" nurture_drill_source
+          docker exec "$POSTGRES_CONTAINER" pg_dump --username=postgres --format=custom nurture_drill_source > "$RUNNER_TEMP/nurture-drill.dump"
           createdb nurture_drill_restored
-          pg_restore --exit-on-error --dbname=nurture_drill_restored "$RUNNER_TEMP/nurture-drill.dump"
+          docker exec -i "$POSTGRES_CONTAINER" pg_restore --username=postgres --exit-on-error --dbname=nurture_drill_restored < "$RUNNER_TEMP/nurture-drill.dump"
           for db in nurture_drill_source nurture_drill_restored; do
             psql -d "$db" -At -v ON_ERROR_STOP=1 -f supabase/tests/recovery_fingerprint.sql > "$RUNNER_TEMP/$db.fingerprint"
           done

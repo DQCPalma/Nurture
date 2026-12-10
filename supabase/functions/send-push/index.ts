@@ -147,11 +147,10 @@ Deno.serve(async (req: Request) => {
         .eq('user_id', d.user_id).eq('device_id', d.device_id).maybeSingle();
       // Compare and set in PostgreSQL before the external side effect. An uncertain
       // provider result is terminal, because repeating it could deliver twice.
-      const { data: claim, error: claimError } = await admin.from('notification_deliveries')
-        .update({ claimed_at: new Date().toISOString() }).eq('id', d.id).eq('status', 'scheduled')
-        .is('claimed_at', null).eq('scheduled_for', d.scheduled_for).eq('expires_at', d.expires_at)
-        .gt('expires_at', new Date().toISOString()).select('id').maybeSingle();
-      if (claimError || !claim) continue;
+      const { data: claimed, error: claimError } = await admin.rpc('nurture_admin_claim_reminder', {
+        p_id: d.id, p_scheduled_for: d.scheduled_for, p_expires_at: d.expires_at,
+      });
+      if (claimError || claimed !== true) continue;
       if (!s || !(await canDeliver(s.id, d.family_id))) {
         await admin.from('notification_deliveries').update({ status: 'failed' }).eq('id', d.id);
         continue;
