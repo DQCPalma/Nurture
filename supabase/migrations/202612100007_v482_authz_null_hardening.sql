@@ -475,13 +475,24 @@ $$;
 DROP FUNCTION IF EXISTS public.nurture_upsert_care_record(UUID, UUID, UUID, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, BOOLEAN, JSONB, TEXT, TIMESTAMPTZ);
 DROP FUNCTION IF EXISTS public.nurture_pull_changes(UUID, BIGINT, INTEGER);
 
--- 4. Restrict EXECUTE grants: revoke from PUBLIC and anon (if role exists), grant ONLY to authenticated
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+-- 4. Restrict EXECUTE grants on all public.nurture_* functions ONLY (never breaking pgcrypto extensions)
 DO $$
+DECLARE
+  r RECORD;
+  v_has_anon BOOLEAN;
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    EXECUTE 'REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM anon';
-  END IF;
+  SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') INTO v_has_anon;
+  FOR r IN
+    SELECT oid::regprocedure AS sig
+    FROM pg_proc
+    WHERE pronamespace = 'public'::regnamespace
+      AND proname LIKE 'nurture_%'
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', r.sig);
+    IF v_has_anon THEN
+      EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM anon', r.sig);
+    END IF;
+  END LOOP;
 END $$;
 
 GRANT EXECUTE ON FUNCTION public.nurture_is_beta_allowed() TO authenticated;
