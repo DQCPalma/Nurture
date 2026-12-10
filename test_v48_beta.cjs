@@ -15,7 +15,7 @@ async function run() {
     console.log('PASS:', name);
   }
 
-  await test('Record-specific ambiguity resolution unblocks ONLY when every blocking warning key is resolved', async () => {
+  await test('Migration warnings require actual concrete resolution values (mere acknowledgement stays blocked)', async () => {
     const backup = {
       version: 1,
       active: 'b1',
@@ -26,6 +26,7 @@ async function run() {
       ],
       entries: [
         { id: 'e1', baby: 'b1', type: 'feed', at: '2026-12-08T08:00', ml: 110 },
+        { id: 'e1', baby: 'orphan_b', type: 'feed', at: 'bad-ts', ml: 90 },
       ],
       measures: [],
       appointments: [],
@@ -35,23 +36,41 @@ async function run() {
 
     const initial = await LegacyMigration.previewLegacyMigration(backup);
     assert.equal(initial.requiresResolution, true);
-    assert.ok(initial.blockingIssues.length >= 3);
-    assert.ok(initial.blockingIssues.every((w) => typeof w.key === 'string' && w.key.includes(':')));
 
-    // Resolving only 1 key must STILL block
-    const partial = await LegacyMigration.previewLegacyMigration(backup, {
-      resolutions: { resolvedWarningKeys: [initial.blockingIssues[0].key] },
+    // Mere acknowledgement (passing resolvedWarningKeys without real values) MUST remain blocked
+    const fakeAck = await LegacyMigration.previewLegacyMigration(backup, {
+      resolutions: { resolvedWarningKeys: initial.blockingIssues.map((w) => w.key) },
     });
-    assert.equal(partial.requiresResolution, true);
-    assert.equal(partial.blockingIssues.length, initial.blockingIssues.length - 1);
+    assert.equal(fakeAck.requiresResolution, true, 'Mere acknowledgement must NOT unblock migration');
 
-    // Resolving ALL specific warning keys unblocks safely
-    const allKeys = initial.blockingIssues.map((w) => w.key);
+    // Supplying concrete resolution values actually mutates the plan and unblocks
+    const byCode = (code) => initial.blockingIssues.filter((w) => w.code === code);
+    const tzMap = {};
+    for (const w of [...byCode('MISSING_TIMEZONE'), ...byCode('AMBIGUOUS_OR_MISSING_TZ')]) {
+      tzMap[w.key] = 'Europe/Lisbon';
+    }
+    const rekeyIds = {};
+    for (const w of byCode('DUPLICATE_ID')) rekeyIds[w.key] = 'e1_unique_fixed';
+    const reassignOrphanBaby = {};
+    for (const w of byCode('ORPHAN_BABY_REF')) reassignOrphanBaby[w.key] = 'b2';
+    const correctedTimestamps = {};
+    for (const w of byCode('INVALID_TIMESTAMP')) correctedTimestamps[w.key] = '2026-12-08T09:00:00Z';
+
     const resolved = await LegacyMigration.previewLegacyMigration(backup, {
-      resolutions: { resolvedWarningKeys: allKeys },
+      resolutions: {
+        timezoneMap: tzMap,
+        rekeyIds,
+        reassignOrphanBaby,
+        correctedTimestamps,
+        babyNameDecisions: { 'bebe demo': { action: 'keep-distinct' } },
+      },
     });
     assert.equal(resolved.requiresResolution, false);
     assert.equal(resolved.canMigrate, true);
+    assert.equal(resolved.plan.babies[0].birthTz, 'Europe/Lisbon');
+    assert.equal(resolved.plan.entries[1].legacyId, 'e1_unique_fixed');
+    assert.equal(resolved.plan.entries[1].babyLegacyId, 'b2');
+    assert.equal(resolved.plan.entries[1].recordedAtIso, '2026-12-08T09:00:00.000Z');
   });
 
   await test('Service worker precaches versioned manifest & cleans ONLY Nurture-owned caches', async () => {

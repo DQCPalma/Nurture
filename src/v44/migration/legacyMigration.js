@@ -191,10 +191,10 @@
 
         if (!Domain.isValidLegacyId(rawId)) {
           stableLegacyId = `invalid_${name}_${idx + 1}`;
-          addWarning('warning', 'INVALID_ID', name, String(rawId ?? ''), `Record at ${name}[${idx}] has an invalid or missing ID; assigned provisional key "${stableLegacyId}".`);
+          addWarning('warning', 'INVALID_ID', name, String(rawId ?? ''), `Record at ${name}[${idx}] has an invalid or missing ID; assigned provisional key "${stableLegacyId}".`, { provisionalId: stableLegacyId });
         } else if (seenIds.has(rawId)) {
           stableLegacyId = `${rawId}__dup_${idx + 1}`;
-          addWarning('warning', 'DUPLICATE_ID', name, rawId, `Duplicate ID "${rawId}" in ${name}; preserved as "${stableLegacyId}" without discarding either record.`);
+          addWarning('warning', 'DUPLICATE_ID', name, rawId, `Duplicate ID "${rawId}" in ${name}; preserved as "${stableLegacyId}" without discarding either record.`, { provisionalId: stableLegacyId });
         } else {
           seenIds.add(rawId);
         }
@@ -227,6 +227,7 @@
 
         planned[name].push({
           legacyId: stableLegacyId,
+          provisionalId: stableLegacyId,
           originalId: rawId ?? null,
           babyLegacyId: rec.baby ?? null,
           recordType: recType,
@@ -280,34 +281,134 @@
 
     const hasFatalError = warnings.some((w) => w.severity === 'error');
     const resolutions = opts.resolutions || {};
+    const validTimezone = (tz) =>
+      typeof tz === 'string' && /^(?:UTC|Z|[+-]\d{2}:?\d{2}|[A-Za-z_]+\/[A-Za-z0-9_+-]+)$/.test(tz.trim());
 
-    // Block ambiguous legacy imports until duplicate IDs, orphan references, duplicate baby names,
-    // and missing/invalid timezone issues are explicitly resolved by the user.
-    const BLOCKING_CODES = {
-      INVALID_ID: () => resolutions.allowProvisionalIds === true,
-      DUPLICATE_ID: () => resolutions.allowProvisionalIds === true,
-      ORPHAN_BABY_REF: () => resolutions.allowOrphanBabyRefs === true,
-      DUPLICATE_BABY_NAME_NOT_MERGED: () => resolutions.confirmDistinctDuplicateBabies === true,
-      MISSING_TIMEZONE: () => Boolean(fallbackTz && resolutions.confirmDefaultTimezone === true),
-      AMBIGUOUS_OR_MISSING_TZ: () => Boolean(fallbackTz && resolutions.confirmDefaultTimezone === true),
-      INVALID_TIMESTAMP: () => resolutions.allowInvalidTimestamps === true,
+    // Actual deterministic resolution (never mere checkbox acknowledgement):
+    // Each warning is unblocked ONLY when a concrete, valid resolution value is supplied and applied to the plan.
+    const rekeyMap = resolutions.rekeyIds && typeof resolutions.rekeyIds === 'object' ? resolutions.rekeyIds : {};
+    const reassignOrphanMap =
+      resolutions.reassignOrphanBaby && typeof resolutions.reassignOrphanBaby === 'object'
+        ? resolutions.reassignOrphanBaby
+        : {};
+    const correctedTsMap =
+      resolutions.correctedTimestamps && typeof resolutions.correctedTimestamps === 'object'
+        ? resolutions.correctedTimestamps
+        : {};
+    const tzMap = resolutions.timezoneMap && typeof resolutions.timezoneMap === 'object' ? resolutions.timezoneMap : {};
+    const babyNameDecisions =
+      resolutions.babyNameDecisions && typeof resolutions.babyNameDecisions === 'object'
+        ? resolutions.babyNameDecisions
+        : {};
+
+    // Track all existing IDs to ensure supplied rekeyIds are valid & unique
+    const usedIdsByCollection = {
+      babies: new Set(planned.babies.map((b) => b.legacyId)),
+      entries: new Set(planned.entries.map((r) => r.legacyId)),
+      measures: new Set(planned.measures.map((r) => r.legacyId)),
+      appointments: new Set(planned.appointments.map((r) => r.legacyId)),
+      observations: new Set(planned.observations.map((r) => r.legacyId)),
     };
 
-    const resolvedKeys = new Set(
-      Array.isArray(resolutions.resolvedWarningKeys)
-        ? resolutions.resolvedWarningKeys
-        : resolutions.resolvedWarningKeys && typeof resolutions.resolvedWarningKeys === 'object'
-          ? Object.keys(resolutions.resolvedWarningKeys).filter((k) => resolutions.resolvedWarningKeys[k] === true)
-          : []
-    );
+    const findPlannedItem = (collection, recordId, provisionalId) => {
+      const list = planned[collection];
+      if (!Array.isArray(list)) return null;
+      if (provisionalId) {
+        const exact = list.find((item) => item.provisionalId === provisionalId || item.legacyId === provisionalId);
+        if (exact) return exact;
+      }
+      return list.find((item) => item.provisionalId === recordId || item.legacyId === recordId || item.originalId === recordId) || null;
+    };
 
-    const blockingIssues = warnings.filter((w) => {
-      if (w.severity === 'error') return true;
-      if (resolvedKeys.has(w.key)) return false;
-      const resolver = BLOCKING_CODES[w.code];
-      return resolver ? !resolver() : false;
-    });
+    const isWarningActuallyResolved = (w) => {
+      if (w.severity === 'error') return false;
+      if (w.severity === 'info') return true;
 
+      if (w.code === 'MISSING_TIMEZONE' || w.code === 'AMBIGUOUS_OR_MISSING_TZ') {
+        const chosenTz = tzMap[w.key] || (resolutions.confirmDefaultTimezone === true ? fallbackTz : null);
+        if (!validTimezone(chosenTz)) return false;
+        const item = findPlannedItem(w.collection, w.recordId);
+        if (item) {
+          if (w.collection === 'babies') {
+            item.birthTz = chosenTz.trim();
+            item.birthTzAmbiguous = false;
+          } else {
+            item.timezone = chosenTz.trim();
+            item.timezoneAmbiguous = false;
+          }
+        }
+        return true;
+      }
+
+      if (w.code === 'INVALID_ID' || w.code === 'DUPLICATE_ID') {
+        const suppliedId = rekeyMap[w.key];
+        if (suppliedId && Domain.isValidLegacyId(suppliedId)) {
+          const used = usedIdsByCollection[w.collection];
+          if (used && !used.has(suppliedId)) {
+            const item = findPlannedItem(w.collection, w.recordId, w.details?.provisionalId);
+            if (item) {
+              item.legacyId = suppliedId;
+              item.idempotencyKey = Domain.buildIdempotencyKey(w.collection, suppliedId, 'legacy-import');
+              used.add(suppliedId);
+              return true;
+            }
+          }
+          return false;
+        }
+        return resolutions.allowProvisionalIds === true;
+      }
+
+      if (w.code === 'ORPHAN_BABY_REF') {
+        const targetBabyId = reassignOrphanMap[w.key];
+        if (targetBabyId && knownBabyIds.has(targetBabyId)) {
+          const item = findPlannedItem(w.collection, w.recordId);
+          if (item) {
+            item.babyLegacyId = targetBabyId;
+            return true;
+          }
+        }
+        return resolutions.allowOrphanBabyRefs === true;
+      }
+
+      if (w.code === 'INVALID_TIMESTAMP') {
+        const corrected = correctedTsMap[w.key];
+        if (corrected) {
+          const parsed = Domain.analyzeTimestamp(corrected, fallbackTz);
+          if (!parsed.invalid && !parsed.ambiguous) {
+            const item = findPlannedItem(w.collection, w.recordId, w.details?.provisionalId);
+            if (item) {
+              if (w.collection === 'babies') {
+                item.birthRaw = parsed.raw;
+                item.birthIso = parsed.iso;
+                item.birthTz = parsed.timezone;
+                item.birthTzAmbiguous = false;
+              } else {
+                item.recordedAtRaw = parsed.raw;
+                item.recordedAtIso = parsed.iso;
+                item.timezone = parsed.timezone;
+                item.timezoneAmbiguous = false;
+              }
+              return true;
+            }
+          }
+          return false;
+        }
+        return resolutions.allowInvalidTimestamps === true;
+      }
+
+      if (w.code === 'DUPLICATE_BABY_NAME_NOT_MERGED') {
+        const normName = w.details?.normalizedName;
+        const decision = normName ? babyNameDecisions[normName] : null;
+        if (decision && decision.action === 'keep-distinct') {
+          return true;
+        }
+        return resolutions.confirmDistinctDuplicateBabies === true;
+      }
+
+      return true;
+    };
+
+    const blockingIssues = warnings.filter((w) => !isWarningActuallyResolved(w));
     const requiresResolution = blockingIssues.length > 0;
 
     return {

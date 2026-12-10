@@ -51,7 +51,13 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
   const [vaultPass, setVaultPass] = useState('');
   const [importPass, setImportPass] = useState('');
   const [importText, setImportText] = useState('');
-  const [resolvedKeys, setResolvedKeys] = useState<string[]>([]);
+  const [resolutionState, setResolutionState] = useState<{
+    timezoneMap: Record<string, string>;
+    rekeyIds: Record<string, string>;
+    reassignOrphanBaby: Record<string, string>;
+    correctedTimestamps: Record<string, string>;
+    babyNameDecisions: Record<string, { action: string }>;
+  }>({ timezoneMap: {}, rekeyIds: {}, reassignOrphanBaby: {}, correctedTimestamps: {}, babyNameDecisions: {} });
   const [authorizeImport, setAuthorizeImport] = useState(false);
   const [importPreview, setImportPreview] = useState<any>(null);
   const [docText, setDocText] = useState('');
@@ -88,9 +94,9 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
     }
   }
 
-  async function runPreviewWithKeys(nextKeys: string[]) {
+  async function runPreviewWithResolutions(nextRes = resolutionState) {
     try {
-      const prev = await previewLegacyBackupImport(importText, importPass, nextKeys);
+      const prev = await previewLegacyBackupImport(importText, importPass, nextRes);
       setImportPreview(prev);
       setToolMsg(
         `Pré-visualização: ${prev.counts.babies} bebé(s), ${prev.counts.totalRecords} registo(s), ${prev.blockingIssues.length} pendência(s) por resolver.`
@@ -100,12 +106,14 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
     }
   }
 
-  async function toggleWarningKey(key: string) {
-    const next = resolvedKeys.includes(key)
-      ? resolvedKeys.filter((k) => k !== key)
-      : [...resolvedKeys, key];
-    setResolvedKeys(next);
-    if (importText) await runPreviewWithKeys(next);
+  async function applyResolutionField(
+    bucket: 'timezoneMap' | 'rekeyIds' | 'reassignOrphanBaby' | 'correctedTimestamps',
+    key: string,
+    value: string
+  ) {
+    const next = { ...resolutionState, [bucket]: { ...resolutionState[bucket], [key]: value } };
+    setResolutionState(next);
+    if (importText) await runPreviewWithResolutions(next);
   }
 
   async function handleExecuteImport() {
@@ -113,7 +121,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
     const count = await onImportAuthorizedPlan(importPreview.plan);
     setImportPreview(null);
     setAuthorizeImport(false);
-    setResolvedKeys([]);
+    setResolutionState({ timezoneMap: {}, rekeyIds: {}, reassignOrphanBaby: {}, correctedTimestamps: {}, babyNameDecisions: {} });
     setImportText('');
     onToast(`${count} registo(s) importados com segurança.`);
   }
@@ -192,7 +200,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
               const f = e.target.files?.[0];
               if (f) {
                 setImportText(await f.text());
-                setResolvedKeys([]);
+                setResolutionState({ timezoneMap: {}, rekeyIds: {}, reassignOrphanBaby: {}, correctedTimestamps: {}, babyNameDecisions: {} });
                 setImportPreview(null);
               }
             }}
@@ -206,7 +214,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             style={{ marginTop: 6 }}
           />
           <div className="row" style={{ marginTop: 8 }}>
-            <button type="button" className="btn" disabled={!importText} onClick={() => runPreviewWithKeys(resolvedKeys)}>
+            <button type="button" className="btn" disabled={!importText} onClick={() => runPreviewWithResolutions(resolutionState)}>
               Pré-visualizar migração
             </button>
           </div>
@@ -215,27 +223,70 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             <div style={{ marginTop: 10, padding: 12, borderRadius: 12, background: 'var(--surface-2)' }}>
               <p className="muted" style={{ margin: '0 0 8px' }}>
                 {importPreview.counts.babies} bebé(s) · {importPreview.counts.totalRecords} registo(s) ·{' '}
-                <strong>{importPreview.blockingIssues.length} pendência(s) por confirmar</strong>
+                <strong>{importPreview.blockingIssues.length} pendência(s) por resolver</strong>
               </p>
 
-              {/* Record-specific ambiguity resolution */}
+              {/* Concrete record-specific resolution inputs (never mere acknowledgement) */}
               {importPreview.warnings.filter((w: any) => w.severity !== 'info').length > 0 && (
                 <ul className="timeline" style={{ marginBottom: 10 }}>
                   {importPreview.warnings
                     .filter((w: any) => w.severity !== 'info')
                     .map((w: any) => (
-                      <li key={w.key} className="timeline-item" style={{ background: 'var(--surface)' }}>
-                        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
+                      <li key={w.key} className="timeline-item" style={{ background: 'var(--surface)', flexDirection: 'column', alignItems: 'stretch' }}>
+                        <span className="muted">
+                          <strong>[{w.code}]</strong> ({w.collection} · {w.recordId || 'geral'}): {w.message}
+                        </span>
+                        {(w.code === 'MISSING_TIMEZONE' || w.code === 'AMBIGUOUS_OR_MISSING_TZ') && (
                           <input
-                            type="checkbox"
-                            style={{ width: 'auto', marginTop: 3 }}
-                            checked={resolvedKeys.includes(w.key)}
-                            onChange={() => toggleWarningKey(w.key)}
+                            type="text"
+                            placeholder="Fuso horário (ex.: Europe/Lisbon ou +00:00)"
+                            value={resolutionState.timezoneMap[w.key] || ''}
+                            onChange={(e) => applyResolutionField('timezoneMap', w.key, e.target.value)}
                           />
-                          <span className="muted">
-                            <strong>[{w.code}]</strong> ({w.collection} · {w.recordId || 'geral'}): {w.message}
-                          </span>
-                        </label>
+                        )}
+                        {(w.code === 'DUPLICATE_ID' || w.code === 'INVALID_ID') && (
+                          <input
+                            type="text"
+                            placeholder="Novo ID único (ex.: rec_fixed_1)"
+                            value={resolutionState.rekeyIds[w.key] || ''}
+                            onChange={(e) => applyResolutionField('rekeyIds', w.key, e.target.value)}
+                          />
+                        )}
+                        {w.code === 'ORPHAN_BABY_REF' && (
+                          <input
+                            type="text"
+                            placeholder="ID de bebé existente para associar"
+                            value={resolutionState.reassignOrphanBaby[w.key] || ''}
+                            onChange={(e) => applyResolutionField('reassignOrphanBaby', w.key, e.target.value)}
+                          />
+                        )}
+                        {w.code === 'INVALID_TIMESTAMP' && (
+                          <input
+                            type="text"
+                            placeholder="Data ISO com fuso (ex.: 2026-12-10T08:00:00Z)"
+                            value={resolutionState.correctedTimestamps[w.key] || ''}
+                            onChange={(e) => applyResolutionField('correctedTimestamps', w.key, e.target.value)}
+                          />
+                        )}
+                        {w.code === 'DUPLICATE_BABY_NAME_NOT_MERGED' && w.details?.normalizedName && (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={async () => {
+                              const next = {
+                                ...resolutionState,
+                                babyNameDecisions: {
+                                  ...resolutionState.babyNameDecisions,
+                                  [w.details.normalizedName]: { action: 'keep-distinct' },
+                                },
+                              };
+                              setResolutionState(next);
+                              await runPreviewWithResolutions(next);
+                            }}
+                          >
+                            Confirmar manter perfis separados (sem fundir)
+                          </button>
+                        )}
                       </li>
                     ))}
                 </ul>
@@ -413,12 +464,16 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
               type="button"
               className="btn danger"
               onClick={async () => {
-                if (!window.confirm('Revogar o teu acesso familiar e apagar o teu perfil/metadados cloud?')) return;
-                await onDeleteCloudAccountData();
-                onToast('Perfil e metadados cloud removidos.');
+                if (!window.confirm('Remover o teu acesso familiar, perfil e metadados de sincronização na cloud? (Não elimina a conta de login Auth; bloqueado se fores o único proprietário de uma família.)')) return;
+                try {
+                  await onDeleteCloudAccountData();
+                  onToast('Acesso cloud e perfil removidos.');
+                } catch (err) {
+                  setToolMsg(err instanceof Error ? err.message : 'Transfere a propriedade da família antes de remover o acesso.');
+                }
               }}
             >
-              Apagar dados da minha conta cloud
+              Remover o meu acesso cloud
             </button>
           )}
         </div>

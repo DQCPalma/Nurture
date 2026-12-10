@@ -68,6 +68,7 @@ jobs:
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100001_v45_sync_security_hardening.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100002_v451_enforce_rpc_only_writes.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100003_v48_private_beta_gate.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100004_v481_fail_closed_beta_security.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/tests/rls_and_sync_test.sql
 
   v45-shell-build:

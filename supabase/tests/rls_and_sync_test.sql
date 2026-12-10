@@ -5,15 +5,36 @@
 
 BEGIN;
 
--- Synthetic users (user 5 has unverified email)
+-- Synthetic users (user 5 has unverified email; user 6 is verified but NOT in beta_allowlist)
 INSERT INTO auth.users (id, email, email_confirmed_at)
 VALUES
   ('11111111-1111-4111-8111-111111111111', 'owner-a@example.test', now()),
   ('22222222-2222-4222-8222-222222222222', 'caregiver-a@example.test', now()),
   ('33333333-3333-4333-8333-333333333333', 'viewer-a@example.test', now()),
   ('44444444-4444-4444-8444-444444444444', 'owner-b@example.test', now()),
-  ('55555555-5555-4555-8555-555555555555', 'unverified@example.test', NULL)
+  ('55555555-5555-4555-8555-555555555555', 'unverified@example.test', NULL),
+  ('66666666-6666-4666-8666-666666666666', 'outsider@example.test', now())
 ON CONFLICT (id) DO UPDATE SET email_confirmed_at = EXCLUDED.email_confirmed_at;
+
+-- TEST 0: Fail-closed beta gate — empty beta_allowlist MUST block cloud access
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}', true);
+DO $$
+BEGIN
+  PERFORM public.nurture_create_family('Should Fail Closed');
+  RAISE EXCEPTION 'TEST 0 FAILED: empty beta_allowlist allowed family creation';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
+END $$;
+
+-- Authorize synthetic beta testers (including unverified@example.test to prove email confirmation is STILL enforced)
+RESET ROLE;
+INSERT INTO public.beta_allowlist (email, notes) VALUES
+  ('owner-a@example.test', 'Synthetic tester A'),
+  ('caregiver-a@example.test', 'Synthetic caregiver A'),
+  ('viewer-a@example.test', 'Synthetic viewer A'),
+  ('owner-b@example.test', 'Synthetic tester B'),
+  ('unverified@example.test', 'Allowlisted but unverified email')
+ON CONFLICT (email) DO UPDATE SET enabled = TRUE;
 
 -- Switch to authenticated role for all real RLS tests
 SET LOCAL ROLE authenticated;
@@ -245,36 +266,35 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 
-  -- TEST 14: Self-service account data deletion RPC works for authenticated user
+  -- TEST 14: Sole active owner CANNOT remove cloud access (prevents orphaned family), while non-owner succeeds
+  PERFORM set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}', true);
+  BEGIN
+    PERFORM public.nurture_remove_my_cloud_access();
+    RAISE EXCEPTION 'TEST 14a FAILED: sole active owner removed access and orphaned family';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
   PERFORM set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}', true);
-  PERFORM public.nurture_delete_my_account_data();
+  PERFORM public.nurture_remove_my_cloud_access();
   SELECT COUNT(*) INTO v_cnt FROM public.family_memberships WHERE user_id = '33333333-3333-4333-8333-333333333333' AND status = 'active';
   IF v_cnt <> 0 THEN
-    RAISE EXCEPTION 'TEST 14 FAILED: nurture_delete_my_account_data did not revoke active memberships';
+    RAISE EXCEPTION 'TEST 14b FAILED: non-owner cloud access removal did not remove memberships';
   END IF;
-END $$;
 
--- TEST 15: Private beta allowlist blocks non-allowlisted user and permits allowlisted user
-RESET ROLE;
-INSERT INTO public.beta_allowlist (email, notes) VALUES ('owner-a@example.test', 'Authorized beta tester');
-SET LOCAL ROLE authenticated;
+  -- TEST 15: Non-allowlisted verified user & allowlisted unverified user are BOTH blocked from cloud access
+  PERFORM set_config('request.jwt.claims', '{"sub":"66666666-6666-4666-8666-666666666666","role":"authenticated"}', true);
+  BEGIN
+    PERFORM public.nurture_create_family('Blocked Outsider Family');
+    RAISE EXCEPTION 'TEST 15a FAILED: non-allowlisted user created a cloud family';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 
-SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated"}', true);
-DO $$
-BEGIN
-  PERFORM public.nurture_create_family('Blocked Beta Family');
-  RAISE EXCEPTION 'TEST 15a FAILED: non-allowlisted user created a cloud family';
-EXCEPTION WHEN insufficient_privilege THEN NULL;
-END $$;
-
-SELECT set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}', true);
-DO $$
-DECLARE v_ok JSONB;
-BEGIN
-  v_ok := public.nurture_create_family('Allowed Beta Family');
-  IF (v_ok -> 'family' ->> 'id') IS NULL THEN
-    RAISE EXCEPTION 'TEST 15b FAILED: allowlisted beta tester could not create family';
-  END IF;
+  PERFORM set_config('request.jwt.claims', '{"sub":"55555555-5555-4555-8555-555555555555","role":"authenticated"}', true);
+  BEGIN
+    PERFORM public.nurture_create_family('Blocked Unverified Family');
+    RAISE EXCEPTION 'TEST 15b FAILED: unverified allowlisted user created a cloud family';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 END $$;
 
 ROLLBACK;

@@ -249,16 +249,14 @@ export async function exportEncryptedBackup(
 export async function previewLegacyBackupImport(
   rawJsonText: string,
   password: string,
-  resolvedWarningKeys: string[]
+  resolutions: Record<string, any>
 ) {
   const parsed = JSON.parse(rawJsonText);
   return LegacyMigration.previewLegacyMigration(parsed, {
     password: password || undefined,
     vault: FCVault,
     defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Lisbon',
-    resolutions: {
-      resolvedWarningKeys: Array.isArray(resolvedWarningKeys) ? resolvedWarningKeys : [],
-    },
+    resolutions: resolutions || {},
   });
 }
 
