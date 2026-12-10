@@ -39,6 +39,37 @@ async function run() {
     assert.equal(sync2.getSnapshot().pullCursor, 0, 'Push ack must stay separate from pullCursor');
   });
 
+  await test('Device clear preserves pending writes and suppresses legacy wipe tombstones', async () => {
+    const persistence = Persistence.createMemoryAdapter();
+    const options = { persistence, namespace: 'acct:synthetic:fam:synthetic' };
+    const sync = IncrementalSync.createIncrementalSyncEngine(options);
+    const remote = new Map([['other-caregiver', { ml: 100 }]]);
+    await sync.pullAll(async () => ({
+      events: [{ seq: 1, collection: 'care_records', record_id: 'other-caregiver', record_revision: 1, payload: { ml: 100 } }],
+      next_cursor: 1,
+      has_more: false,
+    }));
+    await sync.mutateAndEnqueue({ collection: 'care_records', recordId: 'other-caregiver', action: 'delete',
+      deletedAt: '2026-01-01T00:00:00Z', idempotencyKey: 'wipe-legacy' });
+    await sync.mutateAndEnqueue({ collection: 'care_records', recordId: 'pending', action: 'upsert',
+      payload: { ml: 120 }, idempotencyKey: 'pending-write' });
+    await sync.clearLocalRecords();
+    const fresh = IncrementalSync.createIncrementalSyncEngine(options);
+    await fresh.hydrate();
+    assert.equal(fresh.getSnapshot().activeRecordCount, 0);
+    assert.equal(fresh.getSnapshot().tombstoneCount, 0);
+    assert.equal(fresh.getSnapshot().pendingOutboxCount, 2);
+    const result = await fresh.flushOutbox(async (op) => {
+      assert.equal(op.action, 'upsert');
+      remote.set(op.recordId, op.payload);
+      return { ok: true, revision: 1 };
+    });
+    assert.equal(result.acknowledged, 1);
+    assert.equal(result.remaining, 1);
+    assert.deepEqual(remote.get('other-caregiver'), { ml: 100 });
+    assert.deepEqual(remote.get('pending'), { ml: 120 });
+  });
+
   await test('Paginated pull advances cursor across pages without missing records', async () => {
     const store = Persistence.createMemoryAdapter();
     const sync = IncrementalSync.createIncrementalSyncEngine({ persistence: store, simulated: true });

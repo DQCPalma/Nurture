@@ -5,7 +5,7 @@
  * - Cleans up ONLY Nurture-owned caches (prefix 'nurture-universal-shell-').
  */
 const CACHE_PREFIX = 'nurture-universal-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}v4.9.1`;
+const CACHE_NAME = `${CACHE_PREFIX}v4.9.2`;
 const SHELL_ASSETS = [
   './',
   './manifest.webmanifest',

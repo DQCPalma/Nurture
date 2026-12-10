@@ -193,7 +193,7 @@ export function App() {
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
 
   const scopeGenRef = useRef(0);
-  const autoSyncRef = useRef<{ syncOnce: () => Promise<any>; stop: () => void } | null>(null);
+  const autoSyncRef = useRef<{ syncOnce: () => Promise<any>; stop: () => Promise<unknown> } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const persistence = useMemo(() => {
@@ -1677,24 +1677,13 @@ export function App() {
                     return added;
                   }}
                   onClearLocalDeviceData={async () => {
-                    for (const r of records) {
-                      await syncEngine.mutateAndEnqueue({
-                        collection: r.collection,
-                        recordId: r.id,
-                        action: 'delete',
-                        deletedAt: new Date().toISOString(),
-                        idempotencyKey: `wipe-${activeNamespace}-${r.id}-${Date.now()}`,
-                      });
-                    }
-                    for (const b of babies) {
-                      await syncEngine.mutateAndEnqueue({
-                        collection: 'babies',
-                        recordId: b.id,
-                        action: 'delete',
-                        deletedAt: new Date().toISOString(),
-                        idempotencyKey: `wipe-baby-${activeNamespace}-${b.id}-${Date.now()}`,
-                      });
-                    }
+                    const sync = autoSyncRef.current;
+                    autoSyncRef.current = null;
+                    await sync?.stop();
+                    await syncEngine.clearLocalRecords();
+                    setRecords([]);
+                    setBabies([]);
+                    if (!demoMode && userId && selectedFamilyId) await handleSignOut();
                   }}
                   onDeleteCloudAccountData={async () => {
                     await cloud.deleteMyCloudAccountData();
