@@ -94,27 +94,35 @@
       const LN = window.Capacitor.Plugins.LocalNotifications;
       const perm = await LN.requestPermissions();
       if (perm?.display !== 'granted') {
-        return { scheduled: false, channel: 'capacitor', independentAlarmRequired: true, warning };
+        return { scheduled: false, deliveryMode: 'unavailable', channel: 'capacitor', independentAlarmRequired: true, warning };
       }
       await LN.schedule({
         notifications: [{ id: Math.floor(Date.now() % 2147483647), title, body, schedule: at ? { at: new Date(at) } : undefined }],
       });
-      return { scheduled: true, channel: 'capacitor', independentAlarmRequired: true, warning };
+      return { scheduled: true, deliveryMode: 'scheduled-native', channel: 'capacitor', independentAlarmRequired: true, warning };
     }
 
     if (typeof Notification !== 'undefined') {
       const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
       if (perm === 'granted') {
         new Notification(title, { body });
-        return { scheduled: true, channel: 'web-notification', independentAlarmRequired: true, warning };
+        return {
+          scheduled: false,
+          immediateShown: true,
+          deliveryMode: 'immediate-browser-preview',
+          channel: 'web-notification',
+          independentAlarmRequired: true,
+          warning: 'Este aviso do navegador é imediato (não agenda alarmes futuros com o separador fechado). ' + warning,
+        };
       }
     }
 
-    return { scheduled: false, channel: 'unavailable', independentAlarmRequired: true, warning };
+    return { scheduled: false, deliveryMode: 'unavailable', channel: 'unavailable', independentAlarmRequired: true, warning };
   }
 
   /**
    * Family push notification registration boundary (FCM on Capacitor, VAPID Web Push on PWA).
+   * Explicitly marks delivery as unverified until end-to-end live push is tested on devices.
    */
   function getFamilyPushCapabilities() {
     const platform = detectPlatform();
@@ -124,6 +132,7 @@
       platform,
       supported: hasCapacitorPush || hasWebPush,
       channel: hasCapacitorPush ? 'capacitor-fcm' : hasWebPush ? 'web-push-vapid' : 'none',
+      liveDeliveryVerified: false,
       independentAlarmRequired: true,
     };
   }

@@ -244,6 +244,37 @@ BEGIN
     RAISE EXCEPTION 'TEST 13e FAILED: direct INSERT into family_memberships bypassed RPC';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
+
+  -- TEST 14: Self-service account data deletion RPC works for authenticated user
+  PERFORM set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}', true);
+  PERFORM public.nurture_delete_my_account_data();
+  SELECT COUNT(*) INTO v_cnt FROM public.family_memberships WHERE user_id = '33333333-3333-4333-8333-333333333333' AND status = 'active';
+  IF v_cnt <> 0 THEN
+    RAISE EXCEPTION 'TEST 14 FAILED: nurture_delete_my_account_data did not revoke active memberships';
+  END IF;
+END $$;
+
+-- TEST 15: Private beta allowlist blocks non-allowlisted user and permits allowlisted user
+RESET ROLE;
+INSERT INTO public.beta_allowlist (email, notes) VALUES ('owner-a@example.test', 'Authorized beta tester');
+SET LOCAL ROLE authenticated;
+
+SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated"}', true);
+DO $$
+BEGIN
+  PERFORM public.nurture_create_family('Blocked Beta Family');
+  RAISE EXCEPTION 'TEST 15a FAILED: non-allowlisted user created a cloud family';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}', true);
+DO $$
+DECLARE v_ok JSONB;
+BEGIN
+  v_ok := public.nurture_create_family('Allowed Beta Family');
+  IF (v_ok -> 'family' ->> 'id') IS NULL THEN
+    RAISE EXCEPTION 'TEST 15b FAILED: allowlisted beta tester could not create family';
+  END IF;
 END $$;
 
 ROLLBACK;

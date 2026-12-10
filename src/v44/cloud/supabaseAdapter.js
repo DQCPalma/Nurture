@@ -294,6 +294,12 @@
       });
     }
 
+    async function deleteMyCloudAccountData() {
+      const res = await rpc('nurture_delete_my_account_data', {});
+      await signOut();
+      return res;
+    }
+
     // --- Incremental Sync Transports ---
     function createSyncTransports(familyId) {
       return {
@@ -431,6 +437,7 @@
       createInvitation,
       acceptInvitation,
       revokeMembership,
+      deleteMyCloudAccountData,
       createSyncTransports,
       attachAutoSync,
       authorizeLocalTransferToFamily,

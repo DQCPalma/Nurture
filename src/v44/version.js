@@ -4,7 +4,7 @@
 
   const api = {
     APP_NAME: 'Nurture',
-    APP_VERSION: '4.7.0',
+    APP_VERSION: '4.8.0-beta.1',
     CANONICAL_IDB_NAME: 'nurture-universal-local',
     LEGACY_IDB_NAMES: ['nurture-v45-local', 'nurture-v46-local'],
     LEGACY_STORAGE_KEY: 'francisco-care-v1',

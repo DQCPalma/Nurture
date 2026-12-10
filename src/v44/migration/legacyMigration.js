@@ -70,11 +70,13 @@
     const opts = options || {};
     const warnings = [];
     const addWarning = (severity, code, collection, recordId, message, details) => {
+      const recId = recordId === undefined ? null : recordId;
       warnings.push({
+        key: `${code}:${collection}:${recId ?? 'root'}`,
         severity,
         code,
         collection,
-        recordId: recordId === undefined ? null : recordId,
+        recordId: recId,
         message,
         ...(details ? { details } : {}),
       });
@@ -291,8 +293,17 @@
       INVALID_TIMESTAMP: () => resolutions.allowInvalidTimestamps === true,
     };
 
+    const resolvedKeys = new Set(
+      Array.isArray(resolutions.resolvedWarningKeys)
+        ? resolutions.resolvedWarningKeys
+        : resolutions.resolvedWarningKeys && typeof resolutions.resolvedWarningKeys === 'object'
+          ? Object.keys(resolutions.resolvedWarningKeys).filter((k) => resolutions.resolvedWarningKeys[k] === true)
+          : []
+    );
+
     const blockingIssues = warnings.filter((w) => {
       if (w.severity === 'error') return true;
+      if (resolvedKeys.has(w.key)) return false;
       const resolver = BLOCKING_CODES[w.code];
       return resolver ? !resolver() : false;
     });

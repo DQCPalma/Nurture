@@ -1290,7 +1290,7 @@ export function App() {
                   </div>
                 </section>
 
-                {/* Feature Parity Tools: Reports PDF/CSV, FCVault Backups, Legacy Migration, Doc Import, Calendar, Knowledge, PWA */}
+                {/* Feature Parity Tools: Reports PDF/CSV, FCVault Backups, Record-Specific Migration, PDF/DOCX/OCR, Calendar, Knowledge, Privacy & PWA */}
                 <ParityTools
                   babies={babies}
                   records={records}
@@ -1299,6 +1299,7 @@ export function App() {
                   sleepTimers={sleepTimers}
                   installPrompt={installPrompt}
                   swUpdateReady={Boolean(swWaiting)}
+                  isCloudSignedIn={Boolean(userId && cloud.isConfigured())}
                   onApplySwUpdate={() => {
                     if (swWaiting) {
                       swWaiting.postMessage({ type: 'SKIP_WAITING' });
@@ -1306,6 +1307,72 @@ export function App() {
                     }
                   }}
                   onImportAuthorizedPlan={handleImportAuthorizedLegacyPlan}
+                  onApplyDocProposals={async (proposals) => {
+                    if (!activeBaby || !proposals) return 0;
+                    let added = 0;
+                    for (const e of proposals.entries || []) {
+                      await handleSaveRecord({
+                        collection: 'care_records',
+                        babyId: activeBaby.id,
+                        type: e.type || 'feed',
+                        at: e.at || new Date().toISOString(),
+                        method: e.method,
+                        ml: e.ml ?? null,
+                        minutes: e.minutes ?? null,
+                        note: e.note || '',
+                      });
+                      added++;
+                    }
+                    for (const m of proposals.measures || []) {
+                      await handleSaveRecord({
+                        collection: 'growth_measurements',
+                        babyId: activeBaby.id,
+                        type: 'growth',
+                        at: m.at || new Date().toISOString(),
+                        weight_g: m.weight ?? null,
+                        length_cm: m.length ?? null,
+                        head_cm: m.head ?? null,
+                        note: m.note || '',
+                      });
+                      added++;
+                    }
+                    for (const a of proposals.appointments || []) {
+                      await handleSaveRecord({
+                        collection: 'appointments',
+                        babyId: activeBaby.id,
+                        type: 'appointment',
+                        at: a.at || new Date().toISOString(),
+                        title: a.title || 'Consulta',
+                        note: a.note || '',
+                      });
+                      added++;
+                    }
+                    return added;
+                  }}
+                  onClearLocalDeviceData={async () => {
+                    for (const r of records) {
+                      await syncEngine.mutateAndEnqueue({
+                        collection: r.collection,
+                        recordId: r.id,
+                        action: 'delete',
+                        deletedAt: new Date().toISOString(),
+                        idempotencyKey: `wipe-${activeNamespace}-${r.id}-${Date.now()}`,
+                      });
+                    }
+                    for (const b of babies) {
+                      await syncEngine.mutateAndEnqueue({
+                        collection: 'babies',
+                        recordId: b.id,
+                        action: 'delete',
+                        deletedAt: new Date().toISOString(),
+                        idempotencyKey: `wipe-baby-${activeNamespace}-${b.id}-${Date.now()}`,
+                      });
+                    }
+                  }}
+                  onDeleteCloudAccountData={async () => {
+                    await cloud.deleteMyCloudAccountData();
+                    await handleSignOut();
+                  }}
                   onToast={(msg) => showToast(msg)}
                 />
               </>

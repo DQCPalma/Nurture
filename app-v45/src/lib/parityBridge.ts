@@ -145,10 +145,10 @@ export async function exportPremiumPdf(
 ) {
   // Lazy-load heavy PDF library & embedded Inter font only on explicit user action
   if (!(window as any).jspdf?.jsPDF) {
-    await loadScriptOnce('./vendor/jspdf.umd.min.js');
+    await loadScriptOnce('./vendor/jspdf/jspdf.umd.min.js');
   }
   if (!(window as any).NURTURE_REPORT_FONTS) {
-    try { await loadScriptOnce('./vendor/report-fonts.js'); } catch {}
+    try { await loadScriptOnce('./vendor/fonts/inter-pdf.js'); } catch {}
   }
   const jsPDF = (window as any).jspdf?.jsPDF;
   if (!jsPDF) throw new Error('Motor PDF indisponível neste ambiente.');
@@ -167,6 +167,50 @@ export async function exportPremiumPdf(
     mimeType: 'application/pdf',
     isBase64: true,
   });
+}
+
+/**
+ * Local PDF / DOCX / image (OCR) / text extraction using lazy-loaded vendor libraries.
+ * Runs 100% locally in the browser; never uploads files to external servers or AI.
+ */
+export async function extractTextFromLocalFile(file: File): Promise<{ text: string; engine: string }> {
+  const name = (file.name || '').toLowerCase();
+  if (name.endsWith('.txt') || name.endsWith('.csv') || name.endsWith('.md')) {
+    return { text: await file.text(), engine: 'text' };
+  }
+  if (name.endsWith('.docx')) {
+    if (!(window as any).mammoth) await loadScriptOnce('./vendor/mammoth.browser.min.js');
+    const res = await (window as any).mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+    return { text: res?.value || '', engine: 'mammoth-docx' };
+  }
+  if (name.endsWith('.pdf')) {
+    if (!(window as any).pdfjsLib) await loadScriptOnce('./vendor/pdf.min.js');
+    const pdfjs = (window as any).pdfjsLib;
+    pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
+    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pages: string[] = [];
+    for (let i = 1; i <= Math.min(pdf.numPages, 12); i++) {
+      const page = await pdf.getPage(i);
+      const tc = await page.getTextContent();
+      pages.push(tc.items.map((it: any) => it.str || '').join(' '));
+    }
+    return { text: pages.join('\n'), engine: 'pdfjs' };
+  }
+  if (/\.(png|jpe?g|webp|bmp)$/.test(name)) {
+    if (!(window as any).Tesseract) await loadScriptOnce('./vendor/tesseract/tesseract.min.js');
+    const worker = await (window as any).Tesseract.createWorker('por', 1, {
+      workerPath: './vendor/tesseract/worker.min.js',
+      corePath: './vendor/tesseract/core',
+      langPath: './vendor/tesseract/lang',
+    });
+    try {
+      const out = await worker.recognize(file);
+      return { text: out?.data?.text || '', engine: 'tesseract-ocr' };
+    } finally {
+      await worker.terminate();
+    }
+  }
+  throw new Error('Formato não suportado. Usa .txt, .pdf, .docx ou imagem (.png/.jpg).');
 }
 
 export async function exportPlainBackup(
@@ -202,21 +246,19 @@ export async function exportEncryptedBackup(
   });
 }
 
-export async function previewLegacyBackupImport(rawJsonText: string, password: string, resolveAll: boolean) {
+export async function previewLegacyBackupImport(
+  rawJsonText: string,
+  password: string,
+  resolvedWarningKeys: string[]
+) {
   const parsed = JSON.parse(rawJsonText);
   return LegacyMigration.previewLegacyMigration(parsed, {
     password: password || undefined,
     vault: FCVault,
-    defaultTimezone: resolveAll ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Lisbon' : undefined,
-    resolutions: resolveAll
-      ? {
-          confirmDefaultTimezone: true,
-          confirmDistinctDuplicateBabies: true,
-          allowProvisionalIds: true,
-          allowOrphanBabyRefs: true,
-          allowInvalidTimestamps: true,
-        }
-      : {},
+    defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Lisbon',
+    resolutions: {
+      resolvedWarningKeys: Array.isArray(resolvedWarningKeys) ? resolvedWarningKeys : [],
+    },
   });
 }
 
