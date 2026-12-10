@@ -147,18 +147,17 @@ export async function exportPremiumPdf(
   if (!(window as any).jspdf?.jsPDF) {
     await loadScriptOnce('./vendor/jspdf/jspdf.umd.min.js');
   }
-  if (!(window as any).NURTURE_REPORT_FONTS) {
+  if (!(window as any).NURTURE_FONTS) {
     try { await loadScriptOnce('./vendor/fonts/inter-pdf.js'); } catch {}
   }
-  const jsPDF = (window as any).jspdf?.jsPDF;
-  if (!jsPDF) throw new Error('Motor PDF indisponível neste ambiente.');
+  if (!(window as any).jspdf?.jsPDF) throw new Error('Motor PDF indisponível neste ambiente.');
 
   (globalThis as any).BCI31 = Intelligence;
   const legacy = toLegacyState(babies, records, activeBabyId, 'light', {});
   const to = localDateKey(new Date());
   const from = daysBack ? localDateKey(new Date(Date.now() - (daysBack - 1) * 86400000)) : '2000-01-01';
   const data = Report.collect(legacy, activeBabyId, from, to, new Date());
-  const doc = Report.buildPDF(jsPDF, data, { fonts: (window as any).NURTURE_REPORT_FONTS, includeHistory: true });
+  const doc = Report.buildPDF(data, { includeHistory: true });
   const dataUri = doc.output('datauristring');
   const b64 = dataUri.split(',')[1] || '';
   return Platform.exportFile({

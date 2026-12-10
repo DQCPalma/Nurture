@@ -13,6 +13,7 @@ Use only **free tiers** (Supabase Free + Cloudflare Pages Free). Never expose `s
    5. `supabase/migrations/202612100002_v451_enforce_rpc_only_writes.sql`
    6. `supabase/migrations/202612100003_v48_private_beta_gate.sql`
    7. `supabase/migrations/202612100004_v481_fail_closed_beta_security.sql`
+   8. `supabase/migrations/202612100005_v481_authenticated_select_grants.sql`
 3. **Mandatory (fail-closed):** insert authorized, email-verified tester emails into `public.beta_allowlist` (all cloud access is denied while empty):
    ```sql
    INSERT INTO public.beta_allowlist (email, notes) VALUES
