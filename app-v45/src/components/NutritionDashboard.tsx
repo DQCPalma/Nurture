@@ -124,10 +124,24 @@ export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({
   }, [dailySeries, effectiveMetric]);
 
   const statusLabel = (status: string) => {
-    if (status === 'complete') return t('ni_status_complete');
+    if (status === 'observed' || status === 'complete') return t('ni_status_observed');
     if (status === 'partial_today') return t('ni_status_partial_today');
-    if (status === 'sparse') return t('ni_status_sparse');
+    if (status === 'limited' || status === 'sparse') return t('ni_status_limited');
+    if (status === 'pre_birth') return t('ni_status_pre_birth');
     return t('ni_status_missing');
+  };
+
+  const formatIntakeDisplay = (summary: any) => {
+    if (!summary || summary.intakeState === 'missing' || summary.intakeState === 'pre_birth') {
+      return t('ni_no_records_short');
+    }
+    if (summary.intakeState === 'unmeasured_only') {
+      return t('ni_unmeasured_short');
+    }
+    if (summary.intakeState === 'observed_zero') {
+      return `0 ml (${t('ni_observed_zero_short')})`;
+    }
+    return `${summary.totalMl} ml`;
   };
 
   const categoryLabel = (cat: string) => {
@@ -196,7 +210,7 @@ export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({
           <div className="ni-big-row">
             <div>
               <div className="ni-big-num">
-                {r24.measuredFeedCount > 0 ? `${r24.totalMl} ml` : '—'}
+                {formatIntakeDisplay(r24)}
               </div>
               <div className="muted" style={{ fontSize: 13 }}>
                 {r24.feedCount} {t('ni_feeds_unit')}
@@ -233,7 +247,7 @@ export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({
           <div className="ni-big-row">
             <div>
               <div className="ni-big-num">
-                {cal.measuredFeedCount > 0 ? `${cal.totalMl} ml` : '—'}
+                {formatIntakeDisplay(cal)}
               </div>
               <div className="muted" style={{ fontSize: 13 }}>
                 {cal.feedCount} {t('ni_feeds_unit')}
@@ -266,9 +280,15 @@ export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({
           <div>
             <h2 className="card-title">{t('ni_chart_title')}</h2>
             <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>
-              {t('ni_measured_only')} · {activeTrend.completeDaysCount} {t('ni_complete_days')}
+              {t('ni_measured_only')} · {activeTrend.observedDaysCount ?? activeTrend.completeDaysCount} {t('ni_observed_days')}
               {activeTrend.missingDaysCount > 0 ? ` · ${activeTrend.missingDaysCount} ${t('ni_missing_days')}` : ''}
+              {activeTrend.preBirthDaysCount > 0 ? ` · ${activeTrend.preBirthDaysCount} ${t('ni_status_pre_birth').toLowerCase()}` : ''}
             </p>
+            {activeTrend.incompleteObservationPeriod && (
+              <p className="ni-note-chip" style={{ marginTop: 6 }} data-testid="incomplete-period-notice">
+                {t('ni_incomplete_period_notice')}
+              </p>
+            )}
           </div>
           <div className="ni-controls">
             <div className="ni-seg" role="group" aria-label={t('ni_period_label')}>
@@ -336,21 +356,40 @@ export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({
           aria-label={t('ni_chart_title')}
         >
           {dailySeries.map((d) => {
-            const val = effectiveMetric === 'mlPerKg' ? d.mlPerKg || 0 : d.totalMl || 0;
-            const pct = val > 0 ? Math.max(8, Math.round((val / maxChartVal) * 100)) : 4;
+            const val = effectiveMetric === 'mlPerKg' ? d.mlPerKg : d.totalMl;
+            const hasNumeric = typeof val === 'number' && val > 0;
+            const pct = hasNumeric ? Math.max(8, Math.round((val / maxChartVal) * 100)) : 4;
             const isSel = inspectedDay?.dayKey === d.dayKey;
             const shortLbl = formatLocalizedShortDate(locale, d.dayKey).split(' ')[0];
+            const ariaDesc =
+              d.intakeState === 'pre_birth'
+                ? `${d.dayKey}: ${t('ni_status_pre_birth')}`
+                : d.intakeState === 'missing'
+                  ? `${d.dayKey}: ${t('ni_status_missing')}`
+                  : d.intakeState === 'unmeasured_only'
+                    ? `${d.dayKey}: ${t('ni_unmeasured_short')} (${d.feedCount} ${t('ni_feeds_unit')})`
+                    : d.intakeState === 'observed_zero'
+                      ? `${d.dayKey}: 0 ml (${t('ni_observed_zero_short')})`
+                      : `${d.dayKey}: ${val != null ? val : '—'} ${effectiveMetric === 'mlPerKg' ? 'ml/kg' : 'ml'}`;
+            const topLabel =
+              hasNumeric
+                ? String(Math.round(val))
+                : d.intakeState === 'observed_zero'
+                  ? '0'
+                  : d.intakeState === 'unmeasured_only'
+                    ? '~'
+                    : '·';
             return (
               <button
                 key={d.dayKey}
                 type="button"
                 className={`ni-bar-col ${isSel ? 'selected' : ''} status-${d.status}`}
                 onClick={() => setSelectedDayKey(d.dayKey)}
-                aria-label={`${d.dayKey}: ${val > 0 ? val : 0} ${effectiveMetric === 'mlPerKg' ? 'ml/kg' : 'ml'}`}
+                aria-label={ariaDesc}
                 aria-pressed={isSel}
               >
                 {periodDays <= 14 && (
-                  <span className="ni-bar-val">{val > 0 ? Math.round(val) : '·'}</span>
+                  <span className="ni-bar-val">{topLabel}</span>
                 )}
                 <span className="ni-bar-track">
                   <span className="ni-bar-fill" style={{ height: `${pct}%` }} />
@@ -490,7 +529,7 @@ export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({
             <p style={{ margin: '0 0 6px' }}>
               <strong>{t('ni_latest_weight')}:</strong> {report.latestWeight.weightKg.toFixed(2)} kg ({formatLocalizedShortDate(locale, report.latestWeight.dayKey)})
               {latestGrowth?.length_cm ? ` · ${latestGrowth.length_cm} cm` : ''}
-              {latestGrowth?.head_cm ? ` · PC ${latestGrowth.head_cm} cm` : ''}
+              {latestGrowth?.head_cm ? ` · ${t('ni_hc_short')} ${latestGrowth.head_cm} cm` : ''}
               {whoPercentile !== null ? ` · ${t('ni_who_percentile')} P${whoPercentile}` : ''}
             </p>
             {report.latestWeight.isStale && (
@@ -514,8 +553,8 @@ export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({
                       </span>
                       <span className="timeline-meta">
                         {p.avgDailyMl7d !== null
-                          ? `7d avg ${p.avgDailyMl7d} ml (${p.avgMlPerKg7d} ml/kg)`
-                          : t('ni_no_weight_short')}
+                          ? `${t('ni_7d_avg')} ${p.avgDailyMl7d} ml (${p.avgMlPerKg7d} ml/kg)`
+                          : t('ni_no_records_short')}
                         {p.gainGPerDaySincePrev !== null ? ` · ${p.gainGPerDaySincePrev > 0 ? '+' : ''}${p.gainGPerDaySincePrev} g/d` : ''}
                       </span>
                     </li>

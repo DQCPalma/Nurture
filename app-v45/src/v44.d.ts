@@ -84,3 +84,23 @@ declare module '@v44/intelligence/nutritionInsights.js' {
   const NutritionInsights: any;
   export default NutritionInsights;
 }
+declare module '@v44/intelligence/growthEngine.js' {
+  const GrowthEngine: any;
+  export default GrowthEngine;
+}
+declare module '@v44/intelligence/sleepEngine.js' {
+  const SleepEngine: any;
+  export default SleepEngine;
+}
+declare module '@v44/intelligence/diaperEngine.js' {
+  const DiaperEngine: any;
+  export default DiaperEngine;
+}
+declare module '@v44/intelligence/milestonesRegistry.js' {
+  const MilestonesRegistry: any;
+  export default MilestonesRegistry;
+}
+declare module '@v44/intelligence/integratedIntelligence.js' {
+  const IntegratedIntelligence: any;
+  export default IntegratedIntelligence;
+}

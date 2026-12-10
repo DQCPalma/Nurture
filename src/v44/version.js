@@ -1,39 +1,38 @@
-/* Nurture V5.1 — Centralized Version, Storage Metadata & What's New */
+/* Nurture V5.2 — Centralized Version, Storage Metadata & What's New */
 (function (root) {
   'use strict';
 
   const api = {
     APP_NAME: 'Nurture',
-    APP_VERSION: '5.1.0-rc.1',
+    APP_VERSION: '5.2.0-rc.1',
     RELEASE_DATE: '2026-12-10',
     CANONICAL_IDB_NAME: 'nurture-universal-local',
     LEGACY_IDB_NAMES: ['nurture-v45-local', 'nurture-v46-local'],
     LEGACY_STORAGE_KEY: 'francisco-care-v1',
-    // Lightweight What's New (shown once per version; PT-PT / EN / ES-ES)
     WHATS_NEW: [
       {
-        id: 'nutrition-engine',
-        'pt-PT': 'Inteligência Nutricional: ingestão nas últimas 24 h vs. dia civil, ml/kg com peso mais recente, distribuição dia/noite e tendências de 3, 7, 14 e 30 dias.',
-        en: 'Nutrition Intelligence: rolling 24 h vs. calendar-day intake, ml/kg using the latest valid weight, day/night split, and 3, 7, 14 and 30-day trends.',
-        'es-ES': 'Inteligencia Nutricional: ingesta en 24 h móviles frente a día natural, ml/kg con el último peso válido, reparto día/noche y tendencias de 3, 7, 14 y 30 días.',
+        id: 'growth-who',
+        'pt-PT': 'Inteligência de Crescimento: gráficos interativos OMS (peso, comprimento e PC), percentis/z-scores, velocidade de ganho e idade corrigida.',
+        en: 'Growth Intelligence: interactive WHO charts (weight, length and HC), percentiles/z-scores, growth velocity and corrected age.',
+        'es-ES': 'Inteligencia de Crecimiento: gráficos interactivos OMS (peso, longitud y PC), percentiles/z-scores, velocidad de crecimiento y edad corregida.',
       },
       {
-        id: 'nutrition-insights',
-        'pt-PT': 'Observações explicáveis e referências clínicas: resumos gerados localmente a partir dos teus registos, separados das referências educativas (OMS, NHS, AAP, ESPGHAN, DGS).',
-        en: 'Explainable insights & clinical references: locally generated summaries traced to your records, clearly separated from educational references (WHO, NHS, AAP, ESPGHAN, DGS).',
-        'es-ES': 'Observaciones explicables y referencias clínicas: resúmenes generados localmente a partir de tus registros, separados de las referencias educativas (OMS, NHS, AAP, ESPGHAN, DGS).',
+        id: 'sleep-diaper',
+        'pt-PT': 'Sono & Fraldas: análise descritiva de 24 h móveis e 3/7/14/30 dias, dia vs. noite, janelas de vigília e consolidação de registos sobrepostos.',
+        en: 'Sleep & Diapers: descriptive rolling 24 h and 3/7/14/30-day analytics, day vs. night, wake windows and overlap merging.',
+        'es-ES': 'Sueño y Pañales: análisis descriptivo de 24 h móviles y 3/7/14/30 días, día vs. noche, ventanas de vigilia y consolidación de solapamientos.',
       },
       {
-        id: 'mixed-feeding-honesty',
-        'pt-PT': 'Aleitamento materno e alimentação mista transparentes: a duração ao peito é acompanhada separadamente sem nunca inventar volumes em ml.',
-        en: 'Transparent breastfeeding & mixed feeding: direct breastfeeding duration is tracked separately without ever estimating ml volumes.',
-        'es-ES': 'Lactancia materna y alimentación mixta transparentes: la duración al pecho se registra por separado sin estimar nunca volúmenes en ml.',
+        id: 'milestones-cdc',
+        'pt-PT': 'Marcos de Desenvolvimento: explorador educativo por idade (CDC 2022 / OMS) com observações opcionais compatíveis sem migrações.',
+        en: 'Development Milestones: age-based educational explorer (CDC 2022 / WHO) with optional caregiver observations using existing records.',
+        'es-ES': 'Hitos del Desarrollo: explorador educativo por edad (CDC 2022 / OMS) con observaciones opcionales compatibles sin migraciones.',
       },
       {
-        id: 'privacy-preview-isolation',
-        'pt-PT': '100% offline e isolado: sem IA externa, sem novas migrações e pré-visualizações sintéticas bloqueadas de aceder à base de dados de produção.',
-        en: '100% offline and isolated: no external AI, no new production migrations, and synthetic previews structurally blocked from production cloud.',
-        'es-ES': '100% sin conexión y aislado: sin IA externa, sin nuevas migraciones y vistas previas sintéticas bloqueadas de la base de datos de producción.',
+        id: 'integrated-intelligence',
+        'pt-PT': 'Inteligência Integrada + Precisão Nutricional: resumo semanal unificado 100% offline e correções de precisão histórica (ml/kg, pré-nascimento).',
+        en: 'Integrated Intelligence + Nutrition accuracy: unified 100% offline weekly summary plus historical ml/kg and pre-birth accuracy fixes.',
+        'es-ES': 'Inteligencia Integrada + Precisión Nutricional: resumen semanal unificado 100% sin conexión y mejoras de precisión histórica (ml/kg, prenascimento).',
       },
     ],
   };

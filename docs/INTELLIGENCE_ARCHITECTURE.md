@@ -21,10 +21,10 @@ Anything a module cannot state safely becomes a `discuss_with_clinician` insight
 | Module id | Scope (V5.1+) | Inputs | Must never |
 |---|---|---|---|
 | `feeding_patterns` | **Implemented (V5.1)**: rolling 24h vs calendar day, ml/kg, 3/7/14/30d trends, day/night split, weight pairing, explainable local insights | feed & growth records | suggest amounts or intervals; estimate breastfeeding ml; override the configured plan |
-| `growth_trends` | WHO percentile trajectory when sex and term gestation are known | growth measurements, profile | invent missing measurements; label a child |
-| `sleep_patterns` | totals, longest stretch, naps vs night | sleep records | sleep-training advice beyond AAP safe-sleep facts |
-| `development_milestones` | age-appropriate CDC checklist prompts | birth date, user ticks | assess delay; diagnose |
-| `family_summary` | daily/weekly caregiver handover text | all local records | leave the device without explicit sharing |
+| `growth_trends` | **Implemented (V5.2)**: WHO 2006 LMS percentiles/z-scores (reused), velocity, weight since birth, corrected age | growth measurements, profile | invent missing measurements; extrapolate >60m; label a child |
+| `sleep_patterns` | **Implemented (V5.2)**: rolling 24h/calendar totals, day/night split, longest stretch, wake windows, overlap merging | sleep records + active timer | sleep-training advice; advise skipping feeds |
+| `development_milestones` | **Implemented (V5.2)**: CDC 2022 + WHO 2006 age-appropriate educational explorer + compatible caregiver observations | birth date, gestation, observations | assess delay; diagnose |
+| `family_summary` | **Implemented (V5.2)**: unified daily/weekly cross-domain summary & descriptive diaper/care insights | all local records (isolated per baby) | infer causation; leave device without explicit sharing |
 | `companion` | contextual Q&A over the local knowledge guide | knowledge base + aggregates | send records to external AI without opt-in consent and privacy review |
 
 Interface: `{ id, analyze(input, ctx) → Insight[] }` with `input = { now, records, babies, growth }` and
