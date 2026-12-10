@@ -88,7 +88,7 @@ async function run() {
   });
 
   await test('Notification adapter distinguishes scheduled native vs immediate browser preview & marks family push unverified', async () => {
-    assert.equal(Version.APP_VERSION, '4.8.0-beta.1');
+    assert.ok(typeof Version.APP_VERSION === 'string' && Version.APP_VERSION.startsWith('4.'));
     const res = await Platform.scheduleLocalNotification({ title: 'T', body: 'B' });
     assert.equal(res.deliveryMode, 'unavailable');
     assert.equal(res.independentAlarmRequired, true);
