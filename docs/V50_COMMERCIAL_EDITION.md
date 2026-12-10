@@ -93,8 +93,7 @@ Actions (`v45-postgres-rls`).
 ## 7. Known limitations
 - **Translations:** navigation, onboarding, Today, History, quick log, record descriptions, sync status and all
   V5.0 screens are translated into PT/EN/ES. Still Portuguese only:
-  - the tool cards in `ParityTools` (reports, vault backups, document import, knowledge guide, privacy card body);
-  - family-management status messages;
+  - some educational content and validation messages inherited from legacy modules;
   - some analytics labels.
 - **Native apps:** no native build was produced for this RC (cost policy). Android/Windows/iOS packaging is
   described in `store/v50/RELEASE_CANDIDATES.md`.
@@ -111,7 +110,7 @@ Actions (`v45-postgres-rls`).
   Earlier server-side deletions, if any, need separate review.
 - The dispatcher accepts only an authenticated, minimal family update event
   `{ mode: "family_update", familyId, actorUserId }`. Do not configure a full-row database webhook.
-  The trusted event producer still needs wiring in a controlled environment.
+  The optional producer is in `supabase/ops/install_family_push_event_trigger.sql` and needs Vault configuration after approval.
   Exact Google, Mozilla and Apple HTTPS routes are supported. Other endpoint variants require review.
   A reminder is claimed once. Ambiguous provider or transport failures can lose a notification.
 - Reminders require an active membership in their source family. The dispatcher rechecks
@@ -133,7 +132,9 @@ Actions (`v45-postgres-rls`).
    `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` and `NURTURE_DISPATCH_SECRET` (≥ 32 random chars), then
    `supabase functions deploy send-push --no-verify-jwt`.
 5. Configure a trusted producer to send only `{ "mode": "family_update", "familyId": "...", "actorUserId": "..." }`
-   to `send-push` with `x-nurture-dispatch-secret`. Use the committed record's family and authenticated actor.
+   to `send-push` with `x-nurture-dispatch-secret`. Enable Vault and pg_net, add `nurture_push_dispatch_url`
+   and `nurture_push_dispatch_secret` to Vault, then apply `supabase/ops/install_family_push_event_trigger.sql`
+   in the approved environment. Disable any full-row family notification webhook.
    Scheduler: `pg_cron` + `pg_net` every 5 min → `send-push` `{ "mode": "due" }`.
 6. Build the client with `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_VAPID_PUBLIC_KEY`, deploy it to a
    preview branch, run `tests/live/*` with synthetic accounts, then promote.

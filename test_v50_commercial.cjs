@@ -183,6 +183,9 @@ async function run() {
     const event = { mode: 'family_update', familyId: U1, actorUserId: U1 };
     assert.equal(isFamilyEvent(event), true);
     assert.equal(isFamilyEvent({ ...event, record: { note: 'synthetic' } }), false);
+    const producer = fs.readFileSync(path.join(__dirname, 'supabase/ops/install_family_push_event_trigger.sql'), 'utf8');
+    assert.match(producer, /body := jsonb_build_object\('mode', 'family_update', 'familyId', NEW.family_id, 'actorUserId', v_actor\)/);
+    assert.doesNotMatch(producer, /to_jsonb\(NEW\)|row_to_json/i);
   });
 
   await test('Remote import reconciliation checks payload and baby/family links', () => {
