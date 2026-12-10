@@ -70,6 +70,7 @@ jobs:
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100003_v48_private_beta_gate.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100004_v481_fail_closed_beta_security.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100005_v481_authenticated_select_grants.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100007_v482_authz_null_hardening.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/tests/rls_and_sync_test.sql
 
   v45-shell-build:
