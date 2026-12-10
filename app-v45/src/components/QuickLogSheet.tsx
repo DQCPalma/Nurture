@@ -1,0 +1,367 @@
+import React, { useEffect, useState } from 'react';
+import Domain from '@v44/domain/schema.js';
+import type { BabyProfile, CareRecordItem, DiaperState, FeedMethod } from '../types';
+import { IconClose } from './Icons';
+import { toLocalDateTimeInput } from '../lib/nurtureHelpers';
+
+type SheetKind = 'feed' | 'diaper' | 'sleep' | 'growth' | 'health' | 'food' | 'memory' | 'appointment' | 'observation';
+
+interface QuickLogSheetProps {
+  open: boolean;
+  initialKind: SheetKind;
+  editingRecord: CareRecordItem | null;
+  baby: BabyProfile;
+  allBabyIds: string[];
+  lastFeedMl: number | null;
+  lastFeedMethod: FeedMethod | null;
+  sleepTimerStart: string | null;
+  onStartSleepTimer: () => void;
+  onStopSleepTimer: () => number | null;
+  onClose: () => void;
+  onSave: (record: Omit<CareRecordItem, 'id' | 'revision'>, existingId?: string) => Promise<void>;
+}
+
+export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
+  open,
+  initialKind,
+  editingRecord,
+  baby,
+  allBabyIds,
+  lastFeedMl,
+  lastFeedMethod,
+  sleepTimerStart,
+  onStartSleepTimer,
+  onStopSleepTimer,
+  onClose,
+  onSave,
+}) => {
+  const [kind, setKind] = useState<SheetKind>(initialKind);
+  const [showMoreKinds, setShowMoreKinds] = useState(false);
+  const [atInput, setAtInput] = useState(toLocalDateTimeInput());
+  const [method, setMethod] = useState<FeedMethod>(lastFeedMethod || baby.feeding || 'mixed');
+  const [mlText, setMlText] = useState('');
+  const [diaper, setDiaper] = useState<DiaperState | ''>('');
+  const [minutesText, setMinutesText] = useState('');
+  const [weightText, setWeightText] = useState('');
+  const [lengthText, setLengthText] = useState('');
+  const [headText, setHeadText] = useState('');
+  const [tempText, setTempText] = useState('');
+  const [titleText, setTitleText] = useState('');
+  const [noteText, setNoteText] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    if (editingRecord) {
+      setKind(editingRecord.type as SheetKind);
+      setShowMoreKinds(['growth', 'health', 'food', 'memory', 'appointment', 'observation'].includes(editingRecord.type));
+      setAtInput(toLocalDateTimeInput(new Date(editingRecord.at)));
+      setMethod(editingRecord.method || baby.feeding || 'mixed');
+      setMlText(editingRecord.ml != null ? String(editingRecord.ml) : '');
+      setDiaper(editingRecord.diaper || '');
+      setMinutesText(editingRecord.minutes != null ? String(editingRecord.minutes) : '');
+      setWeightText(editingRecord.weight_g != null ? String(editingRecord.weight_g) : '');
+      setLengthText(editingRecord.length_cm != null ? String(editingRecord.length_cm) : '');
+      setHeadText(editingRecord.head_cm != null ? String(editingRecord.head_cm) : '');
+      setTempText(editingRecord.temperature != null ? String(editingRecord.temperature) : '');
+      setTitleText(editingRecord.title || '');
+      setNoteText(editingRecord.note || '');
+    } else {
+      setKind(initialKind);
+      setShowMoreKinds(['growth', 'health', 'food', 'memory', 'appointment', 'observation'].includes(initialKind));
+      setAtInput(toLocalDateTimeInput(new Date()));
+      setMethod(lastFeedMethod || baby.feeding || 'mixed');
+      // Never invent a 100 ml default or fictitious sleep duration
+      setMlText('');
+      setDiaper(initialKind === 'diaper' ? 'wet' : '');
+      setMinutesText('');
+      setWeightText('');
+      setLengthText('');
+      setHeadText('');
+      setTempText('');
+      setTitleText('');
+      setNoteText('');
+    }
+  }, [open, initialKind, editingRecord, baby.feeding, lastFeedMethod]);
+
+  if (!open) return null;
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+
+    const parsedDate = new Date(atInput);
+    if (!atInput || Number.isNaN(parsedDate.getTime())) {
+      setError('Indica uma data e hora válidas.');
+      return;
+    }
+    const isoAt = parsedDate.toISOString();
+
+    const mlVal = mlText.trim() !== '' ? Number(mlText) : null;
+    const minVal = minutesText.trim() !== '' ? Number(minutesText) : null;
+    const weightVal = weightText.trim() !== '' ? Number(weightText) : null;
+    const lengthVal = lengthText.trim() !== '' ? Number(lengthText) : null;
+    const headVal = headText.trim() !== '' ? Number(headText) : null;
+    const tempVal = tempText.trim() !== '' ? Number(tempText) : null;
+
+    if (kind === 'sleep' && minVal === null) {
+      setError('Indica a duração do sono em minutos ou usa o cronómetro.');
+      return;
+    }
+    if (kind === 'growth' && weightVal === null && lengthVal === null && headVal === null) {
+      setError('Indica pelo menos uma medição (peso, comprimento ou perímetro cefálico).');
+      return;
+    }
+
+    const validation = Domain.validateCareRecordInput(
+      {
+        baby_id: baby.id,
+        recorded_at: isoAt,
+        weight_g: weightVal,
+        length_cm: lengthVal,
+        head_cm: headVal,
+        payload: { ml: mlVal, minutes: minVal, temperature: tempVal },
+      },
+      allBabyIds
+    );
+    if (!validation.valid) {
+      setError(validation.errors[0]);
+      return;
+    }
+
+    const collection =
+      kind === 'growth'
+        ? 'growth_measurements'
+        : kind === 'appointment'
+          ? 'appointments'
+          : kind === 'observation'
+            ? 'observations'
+            : 'care_records';
+
+    setSaving(true);
+    try {
+      await onSave(
+        {
+          collection,
+          babyId: baby.id,
+          type: kind,
+          at: isoAt,
+          method: kind === 'feed' ? method : undefined,
+          ml: kind === 'feed' ? mlVal : undefined,
+          minutes: kind === 'sleep' ? minVal : undefined,
+          diaper: kind === 'diaper' ? (diaper || 'unknown') : kind === 'feed' && diaper ? diaper : undefined,
+          weight_g: kind === 'growth' ? weightVal : undefined,
+          length_cm: kind === 'growth' ? lengthVal : undefined,
+          head_cm: kind === 'growth' ? headVal : undefined,
+          temperature: kind === 'health' ? tempVal : undefined,
+          title: kind === 'health' || kind === 'appointment' ? titleText.trim() : undefined,
+          note: noteText.trim(),
+        },
+        editingRecord?.id
+      );
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível guardar o registo.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleStopTimer() {
+    const mins = onStopSleepTimer();
+    if (mins !== null) setMinutesText(String(Math.max(1, mins)));
+  }
+
+  return (
+    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Registo rápido">
+      <div className="sheet">
+        <div className="card-head">
+          <h2 className="card-title">{editingRecord ? 'Editar registo' : `Registar · ${baby.name}`}</h2>
+          <button type="button" className="btn ghost" onClick={onClose} aria-label="Fechar">
+            <IconClose size={20} />
+          </button>
+        </div>
+
+        {!editingRecord && (
+          <div style={{ marginBottom: 14 }}>
+            <div className="chip-group">
+              {(['feed', 'diaper', 'sleep'] as SheetKind[]).map((k) => (
+                <button key={k} type="button" className={`chip ${kind === k ? 'active' : ''}`} onClick={() => setKind(k)}>
+                  {k === 'feed' ? 'Toma' : k === 'diaper' ? 'Fralda' : 'Sono'}
+                </button>
+              ))}
+              <button type="button" className="chip" onClick={() => setShowMoreKinds((v) => !v)}>
+                {showMoreKinds ? 'Menos opções' : 'Mais…'}
+              </button>
+            </div>
+            {showMoreKinds && (
+              <div className="chip-group" style={{ marginTop: 8 }}>
+                {(['growth', 'health', 'food', 'memory', 'appointment', 'observation'] as SheetKind[]).map((k) => (
+                  <button key={k} type="button" className={`chip ${kind === k ? 'active' : ''}`} onClick={() => setKind(k)}>
+                    {k === 'growth'
+                      ? 'Crescimento'
+                      : k === 'health'
+                        ? 'Saúde'
+                        : k === 'food'
+                          ? 'Sólidos'
+                          : k === 'memory'
+                            ? 'Memória'
+                            : k === 'appointment'
+                              ? 'Consulta'
+                              : 'Observação'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit}>
+          {kind === 'feed' && (
+            <>
+              <div className="field">
+                <label>Método</label>
+                <div className="chip-group">
+                  {(['formula', 'expressed', 'breast', 'mixed'] as FeedMethod[]).map((m) => (
+                    <button key={m} type="button" className={`chip ${method === m ? 'active' : ''}`} onClick={() => setMethod(m)}>
+                      {m === 'formula' ? 'Fórmula' : m === 'expressed' ? 'Leite materno' : m === 'breast' ? 'Peito' : 'Misto'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="ql-ml">Quantidade (ml — opcional)</label>
+                <input
+                  id="ql-ml"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={1500}
+                  value={mlText}
+                  onChange={(e) => setMlText(e.target.value)}
+                  placeholder="Insere o volume real (ml)"
+                />
+                {lastFeedMl !== null && (
+                  <div className="row" style={{ marginTop: 6 }}>
+                    <button type="button" className="chip" onClick={() => setMlText(String(lastFeedMl))}>
+                      Última usada: {lastFeedMl} ml
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="field">
+                <label>Fralda nesta toma (opcional)</label>
+                <div className="chip-group">
+                  {([['', 'Omitir'], ['wet', 'Xixi'], ['dirty', 'Cocó'], ['both', 'Ambos'], ['unknown', 'Não registado']] as const).map(([val, lbl]) => (
+                    <button key={lbl} type="button" className={`chip ${diaper === val ? 'active' : ''}`} onClick={() => setDiaper(val)}>
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {kind === 'diaper' && (
+            <div className="field">
+              <label>Estado da fralda</label>
+              <div className="chip-group">
+                {([['wet', 'Xixi'], ['dirty', 'Cocó'], ['both', 'Xixi e cocó'], ['unknown', 'Não registado / duvidoso']] as const).map(([val, lbl]) => (
+                  <button key={val} type="button" className={`chip ${diaper === val ? 'active' : ''}`} onClick={() => setDiaper(val)}>
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {kind === 'sleep' && (
+            <>
+              <div className="field">
+                <label>Cronómetro de sono</label>
+                <div className="row">
+                  {!sleepTimerStart ? (
+                    <button type="button" className="btn" onClick={onStartSleepTimer}>
+                      Iniciar sono agora
+                    </button>
+                  ) : (
+                    <button type="button" className="btn primary" onClick={handleStopTimer}>
+                      Terminar sono (iniciado às {new Date(sleepTimerStart).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })})
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="ql-min">Ou duração manual (minutos)</label>
+                <input
+                  id="ql-min"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={1440}
+                  value={minutesText}
+                  onChange={(e) => setMinutesText(e.target.value)}
+                  placeholder="Ex.: 45"
+                />
+              </div>
+            </>
+          )}
+
+          {kind === 'growth' && (
+            <>
+              <div className="field">
+                <label htmlFor="ql-w">Peso (gramas)</label>
+                <input id="ql-w" type="number" inputMode="numeric" min={300} max={30000} value={weightText} onChange={(e) => setWeightText(e.target.value)} placeholder="Ex.: 4850" />
+              </div>
+              <div className="row">
+                <div className="field" style={{ flex: 1 }}>
+                  <label htmlFor="ql-l">Comprimento (cm)</label>
+                  <input id="ql-l" type="number" step="0.1" min={25} max={150} value={lengthText} onChange={(e) => setLengthText(e.target.value)} />
+                </div>
+                <div className="field" style={{ flex: 1 }}>
+                  <label htmlFor="ql-h">Perímetro cefálico (cm)</label>
+                  <input id="ql-h" type="number" step="0.1" min={20} max={70} value={headText} onChange={(e) => setHeadText(e.target.value)} />
+                </div>
+              </div>
+            </>
+          )}
+
+          {(kind === 'health' || kind === 'appointment') && (
+            <div className="field">
+              <label htmlFor="ql-title">{kind === 'appointment' ? 'Título da consulta / vacina' : 'Sintoma / título'}</label>
+              <input id="ql-title" type="text" value={titleText} onChange={(e) => setTitleText(e.target.value)} placeholder={kind === 'appointment' ? 'Ex.: Pediatra 2 meses' : 'Ex.: Temperatura'} />
+            </div>
+          )}
+
+          {kind === 'health' && (
+            <div className="field">
+              <label htmlFor="ql-temp">Temperatura (°C — opcional)</label>
+              <input id="ql-temp" type="number" step="0.1" min={33} max={43} value={tempText} onChange={(e) => setTempText(e.target.value)} placeholder="Ex.: 36.8" />
+            </div>
+          )}
+
+          <div className="field">
+            <label htmlFor="ql-at">Data e hora</label>
+            <input id="ql-at" type="datetime-local" value={atInput} onChange={(e) => setAtInput(e.target.value)} required />
+          </div>
+
+          <div className="field">
+            <label htmlFor="ql-note">Nota (opcional)</label>
+            <input id="ql-note" type="text" value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Observação curta" />
+          </div>
+
+          {error && <p className="error-text" role="alert">{error}</p>}
+
+          <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+            <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+            <button type="submit" className="btn primary" disabled={saving}>
+              {saving ? 'A guardar…' : editingRecord ? 'Guardar alterações' : 'Guardar registo'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
