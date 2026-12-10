@@ -1,5 +1,22 @@
 # Changelog
 
+## 5.2.0-rc.1 — Growth & Development Intelligence (not deployed to production)
+
+- **P0 V5.1 Nutrition Accuracy Gate:**
+  - Historical `ml/kg` never uses future weight measurements; pre-birth days are excluded from missing-data statistics; days are never marked clinically complete solely from ≥3 feeds; observed zero, missing data, and unmeasured intake are distinguished across KPIs, charts, and accessibility labels; strict `babyId` isolation enforced; clinical reference metadata validated; remaining hardcoded UI strings translated.
+- **P1 Growth Intelligence (`src/v44/intelligence/growthEngine.js`):**
+  - Reuses verified WHO 2006 LMS tables (`www/intelligence.js` + `www/extended.js`, 0–60m, no extrapolation) for weight, length/height, and head circumference percentiles & z-scores, preterm corrected age, growth velocity (`g/day`, `g/week`, `cm/month`), weight change since birth, and invalid/duplicate/inconsistent measurement handling.
+- **P2 Sleep Intelligence (`src/v44/intelligence/sleepEngine.js`):**
+  - Rolling 24h & calendar-day sleep, day/night split, episode counts, longest stretch, wake windows, 3/7/14/30d trends, overlap merging, and ongoing timer support (strictly descriptive).
+- **P3 Diaper & Care (`src/v44/intelligence/diaperEngine.js`):**
+  - Wet/dirty/mixed counts from standalone and feed-attached diapers, rolling 24h & calendar summaries, trends, and descriptive feed pairing (non-diagnostic).
+- **P4 Development Milestones (`src/v44/intelligence/milestonesRegistry.js`):**
+  - Versioned CDC 2022 + WHO 2006 educational milestone registry across Motor, Communication, Social, and Cognitive categories with corrected-age context and optional caregiver observations saved in existing `observations` records (no DB migration).
+- **P5 Integrated Intelligence & P6 UX (`integratedIntelligence.js`, `GrowthDevelopmentHub.tsx`):**
+  - Unified local multi-domain intelligence hub with interactive WHO SVG growth charts, velocity dashboard, sleep/diaper analytics, milestone explorer, unified daily/weekly summaries, and complete PT-PT/EN/ES translations.
+- **P7 Tests & Docs:**
+  - Added `test_v52_growth_dev.cjs` (9 suites including official WHO 2006 test vectors and P0 regressions), `tests/browser/v52_growth_dev_smoke.mjs` (3 headless Chrome checks), and `docs/GROWTH_DEVELOPMENT_ARCHITECTURE.md`.
+
 ## 5.1.0-rc.1 — Nutrition & Feeding Intelligence (not deployed to production)
 
 - **P0 Release housekeeping:**

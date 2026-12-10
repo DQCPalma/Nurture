@@ -258,25 +258,34 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
         note: '',
       });
     }
-    const sleepT = new Date(now - d * D);
-    sleepT.setHours(14, 10, 0, 0);
-    if (sleepT.getTime() < now) {
-      records.push({
-        id: `demo-sleep-${seq++}`,
-        collection: 'care_records',
-        babyId: b1,
-        type: 'sleep',
-        at: sleepT.toISOString(),
-        minutes: 95 + (d % 3) * 20,
-        caregiver: 'Mãe (Demo)',
-      });
+    // Daytime nap + nighttime stretch for realistic Sleep Intelligence demo
+    const sleepSlots = [
+      { hr: 10, min: 15, dur: 75 + (d % 3) * 15 },
+      { hr: 14, min: 10, dur: 95 + (d % 2) * 20 },
+      { hr: 21, min: 30, dur: 270 + (d % 3) * 25 },
+    ];
+    for (const ss of sleepSlots) {
+      const st = new Date(now - d * D);
+      st.setHours(ss.hr, ss.min, 0, 0);
+      if (st.getTime() < now - 20 * 60000) {
+        records.push({
+          id: `demo-sleep-${seq++}`,
+          collection: 'care_records',
+          babyId: b1,
+          type: 'sleep',
+          at: st.toISOString(),
+          minutes: ss.dur,
+          caregiver: 'Mãe (Demo)',
+        });
+      }
     }
   }
 
-  // Growth measurements for Baby 1
+  // Growth measurements for Baby 1 (including birth weight at day 52 ago)
   [
-    { daysAgo: 45, w: 3450, l: 50.5, h: 35.0 },
-    { daysAgo: 21, w: 4280, l: 53.5, h: 36.8 },
+    { daysAgo: 52, w: 3250, l: 49.5, h: 34.2 },
+    { daysAgo: 38, w: 3680, l: 51.6, h: 35.6 },
+    { daysAgo: 21, w: 4280, l: 53.8, h: 36.8 },
     { daysAgo: 3, w: 4920, l: 56.2, h: 38.1 },
   ].forEach((g) => {
     records.push({
@@ -291,6 +300,28 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
       caregiver: 'Consulta (Demo)',
       note: 'Valor fictício',
     });
+  });
+
+  // Sample milestone caregiver observations (stored in standard observations collection)
+  records.push({
+    id: `demo-obs-ms-1`,
+    collection: 'observations',
+    babyId: b1,
+    type: 'observation',
+    at: new Date(now - 6 * D).toISOString(),
+    note: '[milestone:cdc-2m-soc-1] Sorriu ao ouvir a voz pela manhã.',
+    extraPayload: { milestoneId: 'cdc-2m-soc-1' },
+    caregiver: 'Mãe (Demo)',
+  });
+  records.push({
+    id: `demo-obs-ms-2`,
+    collection: 'observations',
+    babyId: b1,
+    type: 'observation',
+    at: new Date(now - 2 * D).toISOString(),
+    note: '[milestone:cdc-2m-mot-1] Levantou a cabeça durante tummy time.',
+    extraPayload: { milestoneId: 'cdc-2m-mot-1' },
+    caregiver: 'Pai (Demo)',
   });
 
   // Baby 2 (Tomás Demo): 14 days of formula feeding + 3 weights (demonstrates preterm corrected age & ml/kg)

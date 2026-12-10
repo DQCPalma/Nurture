@@ -9,7 +9,7 @@
 (function (root) {
   'use strict';
 
-  const KNOWLEDGE_VERSION = '2026.12-v5.1';
+  const KNOWLEDGE_VERSION = '2026.12-v5.2';
 
   const SAFETY_NOTICE = {
     'pt-PT':
@@ -155,9 +155,9 @@
       id: 'espghan-preterm-2022',
       sourceKey: 'espghan_preterm_term',
       organization: 'ESPGHAN',
-      title: 'Enteral Nutrition in Preterm Infants: A Position Paper',
-      publicationDate: '2022-11-01',
-      url: 'https://journals.lww.com/jpgn/fulltext/2023/02000/enteral_nutrition_in_preterm_infants__a_position.20.aspx',
+      title: 'Enteral Nutrition in Preterm Infants (2022): A Position Paper from the ESPGHAN Committee on Nutrition',
+      publicationDate: '2023-02-01',
+      url: 'https://doi.org/10.1097/MPG.0000000000003642',
       population: {
         'pt-PT': 'Lactentes nascidos prematuros (< 37 semanas de gestação)',
         en: 'Preterm infants (< 37 weeks gestation)',
@@ -197,8 +197,8 @@
       id: 'dgs-pt-pnsij-2023',
       sourceKey: 'dgs_pt_child_health',
       organization: 'DGS (Portugal)',
-      title: 'Programa Nacional de Saúde Infantil e Juvenil (PNSIJ)',
-      publicationDate: '2013-06-01',
+      title: 'Programa Nacional de Saúde Infantil e Juvenil (Norma nº 010/2013)',
+      publicationDate: '2013-05-31',
       url: 'https://www.dgs.pt/documentos-e-publicacoes/programa-tipo-de-atuacao-em-saude-infantil-e-juvenil.aspx',
       population: {
         'pt-PT': 'Recém-nascidos, lactentes e crianças acompanhadas em saúde infantil (0–18 anos)',

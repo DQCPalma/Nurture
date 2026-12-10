@@ -10,6 +10,8 @@ import type { BabyProfile, CareRecordItem, ConflictItem, FamilySummary, FeedMeth
 import { detectLocale, saveLocale, translate, type Locale } from './lib/i18n';
 import { AccountLifecycle, PushControls, VersionCard, WhatsNewDialog } from './components/V50Commercial';
 import { NutritionDashboard } from './components/NutritionDashboard';
+import { GrowthDevelopmentHub } from './components/GrowthDevelopmentHub';
+import MilestonesRegistry from '@v44/intelligence/milestonesRegistry.js';
 import {
   buildDailySeries,
   buildSyntheticDemoSeed,
@@ -1291,16 +1293,28 @@ export function App() {
               </>
             )}
 
-            {/* TAB 3: NUTRITION INTELLIGENCE & ANALYTICS (V5.1) */}
+            {/* TAB 3: GROWTH, DEVELOPMENT & NUTRITION INTELLIGENCE HUB (V5.2) */}
             {nav === 'analytics' && activeBaby && (
-              <NutritionDashboard
+              <GrowthDevelopmentHub
                 baby={activeBaby}
                 records={babyRecords}
                 latestGrowth={latestGrowth}
                 whoPercentile={whoPercentile}
+                activeSleepStartIso={sleepTimers[activeBaby.id] || null}
                 locale={locale}
                 onLogGrowth={() => openQuickLog('growth')}
                 onLogFeed={() => openQuickLog('feed')}
+                onLogMilestoneObservation={async (milestoneId, note) => {
+                  const formatted = MilestonesRegistry.formatObservationPayload(milestoneId, note);
+                  await handleSaveRecord({
+                    collection: 'observations',
+                    babyId: activeBaby.id,
+                    type: 'observation',
+                    at: new Date().toISOString(),
+                    note: formatted.note,
+                    extraPayload: formatted.extraPayload,
+                  });
+                }}
               />
             )}
 

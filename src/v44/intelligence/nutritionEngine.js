@@ -14,7 +14,7 @@
 (function (root) {
   'use strict';
 
-  const ENGINE_VERSION = '5.1.0';
+  const ENGINE_VERSION = '5.2.0';
   const FEED_METHODS = ['formula', 'expressed', 'breast', 'mixed'];
   const TREND_WINDOWS = [3, 7, 14, 30];
   const MIN_VALID_WEIGHT_G = 300;
@@ -221,6 +221,7 @@
     const byMethod = emptyMethodBreakdown();
     let totalMl = 0;
     let measuredFeedCount = 0;
+    let observedZeroCount = 0;
     let unmeasuredFeedCount = 0;
     let breastfeedCount = 0;
     let breastfeedMinutes = 0;
@@ -248,6 +249,8 @@
         totalMl += f.ml;
         measuredFeedCount += 1;
         bucket.ml += f.ml;
+      } else if (f.isObservedZero) {
+        observedZeroCount += 1;
       } else {
         unmeasuredFeedCount += 1;
         bucket.unmeasuredCount += 1;
@@ -271,13 +274,23 @@
         : null;
     const daySharePct = feedCount > 0 ? roundInt((dayFeeds / feedCount) * 100) : null;
     const nightSharePct = feedCount > 0 ? 100 - daySharePct : null;
+    const intakeState =
+      feedCount === 0
+        ? 'missing'
+        : measuredFeedCount > 0
+          ? 'measured'
+          : observedZeroCount > 0 && unmeasuredFeedCount === 0
+            ? 'observed_zero'
+            : 'unmeasured_only';
 
     return {
       feedCount,
       measuredFeedCount,
+      observedZeroCount,
       unmeasuredFeedCount,
       hasUnmeasuredFeeds: unmeasuredFeedCount > 0,
-      totalMl: roundInt(totalMl),
+      intakeState,
+      totalMl: measuredFeedCount > 0 ? roundInt(totalMl) : observedZeroCount > 0 && unmeasuredFeedCount === 0 ? 0 : null,
       avgVolumeMl,
       mlPerKg,
       breastfeedCount,
@@ -318,11 +331,14 @@
     const nightStartHour = Number.isInteger(cfg.nightStartHour) ? cfg.nightStartHour : DEFAULT_NIGHT_START_HOUR;
 
     const allRecords = Array.isArray(cfg.records) ? cfg.records : [];
+    // Strict baby isolation: never include records belonging to another baby or missing an explicit baby id when a baby is selected.
     const babyRecords = baby && baby.id
-      ? allRecords.filter((r) => !r.babyId || r.babyId === baby.id)
-      : allRecords;
+      ? allRecords.filter((r) => (r.babyId ?? r.baby) === baby.id)
+      : [];
 
     const age = computeBabyAgeInfo(baby, safeNowMs);
+    const birthMs = baby && baby.birth ? Date.parse(baby.birth) : NaN;
+    const birthDayKey = Number.isFinite(birthMs) && birthMs <= safeNowMs ? getZonedParts(birthMs, formatter).dayKey : null;
     const nowParts = getZonedParts(safeNowMs, formatter);
     const todayKey = nowParts.dayKey;
     const todayStartMs = localMidnightUtcMs(todayKey, formatter);
@@ -369,9 +385,10 @@
         if (!Number.isFinite(ms) || ms > safeNowMs) return null;
         const method = normalizeMethod(r.method, baby && baby.feeding);
         // Never estimate breastfeeding volumes without measured data:
-        // Only explicit finite positive ml counts as measured volume.
+        // Positive finite ml -> measured; explicit 0 -> observed zero; null/empty -> unmeasured.
         const rawMl = r.ml != null && r.ml !== '' ? Number(r.ml) : null;
         const hasMeasuredMl = typeof rawMl === 'number' && Number.isFinite(rawMl) && rawMl > 0;
+        const isObservedZero = typeof rawMl === 'number' && Number.isFinite(rawMl) && rawMl === 0;
         const rawMin = r.minutes != null && r.minutes !== '' ? Number(r.minutes) : null;
         const minutes = typeof rawMin === 'number' && Number.isFinite(rawMin) && rawMin > 0 ? rawMin : null;
         const p = getZonedParts(ms, formatter);
@@ -384,9 +401,10 @@
           localHour: p.hour,
           isNight: isNightHour(p.hour, dayStartHour, nightStartHour),
           method,
-          ml: hasMeasuredMl ? rawMl : null,
+          ml: hasMeasuredMl ? rawMl : isObservedZero ? 0 : null,
           hasMeasuredMl,
-          unmeasured: !hasMeasuredMl,
+          isObservedZero,
+          unmeasured: !hasMeasuredMl && !isObservedZero,
           minutes,
           note: r.note || '',
           caregiver: r.caregiver || '',
@@ -425,7 +443,7 @@
       feedsByDay.get(f.dayKey).push(f);
     }
 
-    // Helper: latest valid weight on or before end of dayKey (fallback to latestWeightKg if none prior)
+    // Helper: latest valid weight on or before end of dayKey — NEVER uses future weight measurements.
     function weightForDay(dayKey) {
       const endMs = localMidnightUtcMs(addCalendarDays(dayKey, 1), formatter);
       let chosen = null;
@@ -433,36 +451,49 @@
         if (w.ms <= endMs) chosen = w;
         else break;
       }
-      return chosen ? chosen.weightKg : latestWeightKg;
+      return chosen ? chosen.weightKg : null;
     }
 
     const dailySeries30 = [];
     const dstTransitionDays = [];
     for (let offset = maxDays - 1; offset >= 0; offset--) {
       const dayKey = addCalendarDays(todayKey, -offset);
-      const dayFeedsList = feedsByDay.get(dayKey) || [];
+      const isPreBirth = Boolean(birthDayKey && dayKey < birthDayKey);
+      const dayFeedsList = isPreBirth ? [] : (feedsByDay.get(dayKey) || []);
       const dayDur = getDayDurationHours(dayKey, formatter);
-      if (Math.abs(dayDur - 24) >= 0.5) dstTransitionDays.push({ dayKey, durationHours: dayDur });
+      if (!isPreBirth && Math.abs(dayDur - 24) >= 0.5) dstTransitionDays.push({ dayKey, durationHours: dayDur });
 
-      const wKg = weightForDay(dayKey);
+      const wKg = isPreBirth ? null : weightForDay(dayKey);
       const summary = summarizeFeedList(dayFeedsList, wKg);
 
-      let status = 'complete';
-      if (dayFeedsList.length === 0) {
+      // Never classify a day as clinically "complete" solely because it has >= 3 feeds.
+      // Use honest observational statuses: pre_birth | missing | partial_today | limited | observed.
+      let status = 'observed';
+      if (isPreBirth) {
+        status = 'pre_birth';
+      } else if (dayFeedsList.length === 0) {
         status = 'missing';
       } else if (dayKey === todayKey && isTodayPartial) {
         status = 'partial_today';
-      } else if (dayFeedsList.length <= 2) {
-        status = 'sparse';
+      } else {
+        const spanHours =
+          dayFeedsList.length >= 2
+            ? (dayFeedsList[dayFeedsList.length - 1].ms - dayFeedsList[0].ms) / 3600000
+            : 0;
+        if (dayFeedsList.length <= 2 || spanHours < 8) {
+          status = 'limited';
+        }
       }
 
       dailySeries30.push({
         dayKey,
         dayDurationHours: dayDur,
         isToday: dayKey === todayKey,
+        isPreBirth,
         weightKgUsed: wKg,
         status,
         ...summary,
+        intakeState: isPreBirth ? 'pre_birth' : summary.intakeState,
       });
     }
 
@@ -470,32 +501,35 @@
     const trends = {};
     for (const days of TREND_WINDOWS) {
       const slice = dailySeries30.slice(dailySeries30.length - days);
-      const periodFeeds = feeds.filter((f) => f.dayKey >= slice[0].dayKey && f.dayKey <= todayKey);
+      const eligibleSlice = slice.filter((d) => !d.isPreBirth);
+      const preBirthDaysCount = slice.length - eligibleSlice.length;
+      const periodFeeds = feeds.filter((f) => f.dayKey >= slice[0].dayKey && f.dayKey <= todayKey && (!birthDayKey || f.dayKey >= birthDayKey));
       const periodSummary = summarizeFeedList(periodFeeds, latestWeightKg);
 
-      const daysWithData = slice.filter((d) => d.feedCount > 0);
-      const completeDays = slice.filter((d) => d.status === 'complete');
-      const missingDays = slice.filter((d) => d.status === 'missing');
-      const incompleteDays = slice.filter((d) => d.status === 'partial_today' || d.status === 'sparse');
+      const daysWithData = eligibleSlice.filter((d) => d.feedCount > 0);
+      const observedDays = eligibleSlice.filter((d) => d.status === 'observed');
+      const missingDays = eligibleSlice.filter((d) => d.status === 'missing');
+      const incompleteDays = eligibleSlice.filter((d) => d.status === 'partial_today' || d.status === 'limited');
 
-      // Use complete days for daily averages when available so a partial "today" never drags averages down
-      const avgBasisDays = completeDays.length > 0 ? completeDays : daysWithData;
+      // Use full-day observed days for daily averages when available so a partial "today" never drags averages down
+      const avgBasisDays = observedDays.length > 0 ? observedDays : daysWithData;
       const measuredBasisDays = avgBasisDays.filter((d) => d.measuredFeedCount > 0);
       const avgDailyMl = measuredBasisDays.length > 0
-        ? roundInt(measuredBasisDays.reduce((s, d) => s + d.totalMl, 0) / measuredBasisDays.length)
+        ? roundInt(measuredBasisDays.reduce((s, d) => s + (d.totalMl || 0), 0) / measuredBasisDays.length)
         : null;
       const avgDailyFeeds = avgBasisDays.length > 0
         ? round1(avgBasisDays.reduce((s, d) => s + d.feedCount, 0) / avgBasisDays.length)
         : null;
+      const mlPerKgBasisDays = measuredBasisDays.filter((d) => d.mlPerKg !== null);
       const avgDailyMlPerKg =
-        avgDailyMl !== null && latestWeightKg && latestWeightKg > 0
-          ? round1(avgDailyMl / latestWeightKg)
+        mlPerKgBasisDays.length > 0
+          ? round1(mlPerKgBasisDays.reduce((s, d) => s + d.mlPerKg, 0) / mlPerKgBasisDays.length)
           : null;
       const avgNightFeedsPerDay = avgBasisDays.length > 0
         ? round1(avgBasisDays.reduce((s, d) => s + d.nightFeeds, 0) / avgBasisDays.length)
         : null;
 
-      // Compare recent half vs prior half of complete days (or days with data) for trend direction
+      // Compare recent half vs prior half of observed days for trend direction
       let deltaMlPct = null;
       let deltaVolumePct = null;
       let deltaNightFeeds = null;
@@ -503,15 +537,15 @@
         const mid = Math.floor(measuredBasisDays.length / 2);
         const prior = measuredBasisDays.slice(0, mid);
         const recent = measuredBasisDays.slice(mid);
-        const priorAvg = prior.reduce((s, d) => s + d.totalMl, 0) / prior.length;
-        const recentAvg = recent.reduce((s, d) => s + d.totalMl, 0) / recent.length;
+        const priorAvg = prior.reduce((s, d) => s + (d.totalMl || 0), 0) / prior.length;
+        const recentAvg = recent.reduce((s, d) => s + (d.totalMl || 0), 0) / recent.length;
         if (priorAvg > 0) deltaMlPct = round1(((recentAvg - priorAvg) / priorAvg) * 100);
 
         const priorFeeds = prior.reduce((s, d) => s + d.measuredFeedCount, 0);
         const recentFeeds = recent.reduce((s, d) => s + d.measuredFeedCount, 0);
         if (priorFeeds >= 2 && recentFeeds >= 2) {
-          const priorVol = prior.reduce((s, d) => s + d.totalMl, 0) / priorFeeds;
-          const recentVol = recent.reduce((s, d) => s + d.totalMl, 0) / recentFeeds;
+          const priorVol = prior.reduce((s, d) => s + (d.totalMl || 0), 0) / priorFeeds;
+          const recentVol = recent.reduce((s, d) => s + (d.totalMl || 0), 0) / recentFeeds;
           if (priorVol > 0) deltaVolumePct = round1(((recentVol - priorVol) / priorVol) * 100);
         }
       }
@@ -522,18 +556,24 @@
         deltaNightFeeds = round1(recentN - priorN);
       }
 
-      const insufficientData = daysWithData.length < Math.min(2, days) || periodFeeds.length < 3;
+      const insufficientData = daysWithData.length < Math.min(2, Math.max(1, eligibleSlice.length)) || periodFeeds.length < 3;
+      const incompleteObservationPeriod =
+        missingDays.length > 0 || incompleteDays.length > 0 || preBirthDaysCount > 0 || periodSummary.hasUnmeasuredFeeds;
 
       trends[`${days}d`] = {
         category: 'statistical_trend',
         days,
+        eligibleDaysCount: eligibleSlice.length,
+        preBirthDaysCount,
         startDayKey: slice[0].dayKey,
         endDayKey: todayKey,
         daysWithDataCount: daysWithData.length,
-        completeDaysCount: completeDays.length,
+        observedDaysCount: observedDays.length,
+        completeDaysCount: observedDays.length, // backward-compatible alias (observational, not clinical completeness)
         missingDaysCount: missingDays.length,
         incompleteDaysCount: incompleteDays.length,
-        avgBasis: completeDays.length > 0 ? 'complete_days' : 'days_with_data',
+        incompleteObservationPeriod,
+        avgBasis: observedDays.length > 0 ? 'observed_days' : 'days_with_data',
         insufficientData,
         avgDailyMl,
         avgDailyFeeds,
@@ -647,9 +687,11 @@
     if (t7.insufficientData) flags.push('insufficient_history');
     if (dstTransitionDays.length > 0) flags.push('dst_day_in_window');
 
-    const observedNonTodayDays = dailySeries30.slice(-7, -1);
-    const completeNonToday = observedNonTodayDays.filter((d) => d.status === 'complete').length;
-    const completenessScore = roundInt((completeNonToday / Math.max(1, observedNonTodayDays.length)) * 100);
+    const observedNonTodayDays = dailySeries30.slice(-7, -1).filter((d) => !d.isPreBirth);
+    const loggedNonToday = observedNonTodayDays.filter((d) => d.status === 'observed').length;
+    const completenessScore = observedNonTodayDays.length > 0
+      ? roundInt((loggedNonToday / observedNonTodayDays.length) * 100)
+      : null;
 
     const activeFeedingModes = FEED_METHODS.filter(
       (m) => t7.byMethod[m] && t7.byMethod[m].count > 0

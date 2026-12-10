@@ -1062,3 +1062,84 @@ a:focus-visible, summary:focus-visible, .chip:focus-visible, .tab-btn:focus-visi
   color: var(--accent-strong);
   font-weight: 600;
 }
+
+
+/* ==========================================================================
+   Nurture V5.2 — Growth & Development Intelligence Hub
+   ========================================================================== */
+.gd-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gd-subnav {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  -webkit-overflow-scrolling: touch;
+}
+
+.gd-subnav-btn {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  padding: 7px 13px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gd-subnav-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.gd-svg-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.gd-who-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.gd-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+
+.gd-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.gd-dot-measured {
+  background: var(--warm);
+}
+
+.gd-dot-who {
+  background: var(--accent);
+}
+
+.gd-ms-form {
+  margin-top: 8px;
+}

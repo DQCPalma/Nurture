@@ -41,6 +41,7 @@ jobs:
           node test_v49_commercial.cjs
           node test_v50_commercial.cjs
           node test_v51_nutrition.cjs
+          node test_v52_growth_dev.cjs
 
   v45-postgres-rls:
     runs-on: ubuntu-latest

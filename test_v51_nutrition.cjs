@@ -23,7 +23,7 @@ async function run() {
 
   // ---------- P0: Version, preview isolation & outbox preservation ----------
   await test('V5.1.0-rc.1 version metadata & synthetic preview structurally blocks cloud access', async () => {
-    assert.equal(Version.APP_VERSION, '5.1.0-rc.1');
+    assert.match(Version.APP_VERSION, /^5\.[1-9]\.\d+/);
     let fetchCalled = false;
     const blockedCloud = SupabaseCloud.createSupabaseCloudAdapter({
       url: 'https://prod-example.supabase.co',
