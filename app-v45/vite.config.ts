@@ -13,7 +13,7 @@ function writePrecacheManifest() {
         .map((f) => `./${f.replace(/\\/g, '/')}`);
       fs.writeFileSync(
         path.join(outDir, 'precache-manifest.json'),
-        JSON.stringify({ version: '5.0.0-rc.1', assets }, null, 2)
+        JSON.stringify({ version: '5.1.0-rc.1', assets }, null, 2)
       );
       // Copy lazy-loaded PDF/DOCX/OCR vendor libraries into dist/vendor for Cloudflare Pages & native builds
       const vendorSrc = path.resolve(__dirname, '../www/vendor');
@@ -24,9 +24,20 @@ function writePrecacheManifest() {
   };
 }
 
+const isSyntheticPreviewBuild =
+  process.env.VITE_SYNTHETIC_PREVIEW === '1' || process.env.VITE_SYNTHETIC_PREVIEW === 'true';
+
 export default defineConfig({
   base: './',
   plugins: [react(), writePrecacheManifest()],
+  define: isSyntheticPreviewBuild
+    ? {
+        'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(''),
+        'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(''),
+        'import.meta.env.VITE_VAPID_PUBLIC_KEY': JSON.stringify(''),
+        'import.meta.env.VITE_SYNTHETIC_PREVIEW': JSON.stringify('1'),
+      }
+    : undefined,
   resolve: {
     alias: {
       '@v44': path.resolve(__dirname, '../src/v44'),

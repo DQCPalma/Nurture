@@ -1,4 +1,4 @@
-# Nurture V5.0 — Commercial Edition (release candidate `5.0.0-rc.1`)
+# Nurture V5.0.1 — Commercial Edition (release gate verified)
 
 Branch `feature/v50-commercial-edition`, based on the live beta commit `ba04d59` (V4.9.1).
 **Nothing in this branch has been deployed to the live beta.** Migration `0010` and the two Edge Functions
@@ -21,8 +21,9 @@ need CTO approval before they are applied or deployed (section 8).
 In V4.9.1, **More → Privacy → "Eliminar dados locais"** called `mutateAndEnqueue({action:'delete'})` for every
 record. When signed into a family, the next sync would have **deleted the shared family records for every
 caregiver**. It now only purges this device's cache (`purgeNamespaceCache`) and signs out of the family so the
-cloud copy is not downloaded again. The live beta (V4.9.1 client) still has the old behaviour until this
-client is promoted. Until then, caregivers should not use that button while signed into a family.
+cloud copy is not downloaded again. The isolated V4.9.2 hotfix (`9bc0cd1`, CI assertion fix `bd46fc5`) was
+deployed to the live beta so local clear preserves pending legitimate outbox writes and quarantines any
+legacy `wipe-` tombstones without syncing deletes to shared families.
 
 ## 2. Account deletion design
 

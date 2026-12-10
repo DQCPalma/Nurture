@@ -1,7 +1,8 @@
 # Nurture — Product Intelligence architecture (foundation for V5.1–V6.0)
 
-Code: `src/v44/intelligence/contracts.js` (interfaces, safety validator, registry and one descriptive reference
-module). V5.0 builds **no** future module. It fixes the boundaries that every module must respect.
+Code: `src/v44/intelligence/contracts.js` (interfaces, safety validator, registry and reference module) plus
+the V5.1 Nutrition & Feeding Intelligence modules (`nutritionEngine.js`, `nutritionKnowledge.js`,
+`nutritionInsights.js` — see [NUTRITION_ARCHITECTURE.md](./NUTRITION_ARCHITECTURE.md)).
 
 ## Rules enforced in code (`validateInsight`)
 | Rule | Enforcement |
@@ -19,7 +20,7 @@ Anything a module cannot state safely becomes a `discuss_with_clinician` insight
 ## Module boundaries (future)
 | Module id | Scope (V5.1+) | Inputs | Must never |
 |---|---|---|---|
-| `feeding_patterns` | intervals, daily totals, day/night split (descriptive) | feed records | suggest amounts or intervals; override the configured plan |
+| `feeding_patterns` | **Implemented (V5.1)**: rolling 24h vs calendar day, ml/kg, 3/7/14/30d trends, day/night split, weight pairing, explainable local insights | feed & growth records | suggest amounts or intervals; estimate breastfeeding ml; override the configured plan |
 | `growth_trends` | WHO percentile trajectory when sex and term gestation are known | growth measurements, profile | invent missing measurements; label a child |
 | `sleep_patterns` | totals, longest stretch, naps vs night | sleep records | sleep-training advice beyond AAP safe-sleep facts |
 | `development_milestones` | age-appropriate CDC checklist prompts | birth date, user ticks | assess delay; diagnose |

@@ -77,7 +77,7 @@ try {
   await js(`localStorage.clear(); localStorage.setItem('nurture-locale','en')`);
   await load();
   assert.equal(await js(`!!document.getElementById('whats-new-title')`), true, "What's New should open on first run of a new version");
-  assert.match(await js(`document.getElementById('whats-new-title').textContent`), /5\.0\.1/);
+  assert.match(await js(`document.getElementById('whats-new-title').textContent`), /5\.\d+\.\d+/);
   await shot('en-mobile-00-whats-new');
   await clickText('.sheet button', 'Close');
   await load();

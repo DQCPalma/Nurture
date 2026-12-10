@@ -68,3 +68,19 @@ declare module '@v44/notifications/webPush.js' {
   const WebPush: any;
   export default WebPush;
 }
+declare module '@v44/intelligence/contracts.js' {
+  const IntelligenceContracts: any;
+  export default IntelligenceContracts;
+}
+declare module '@v44/intelligence/nutritionEngine.js' {
+  const NutritionEngine: any;
+  export default NutritionEngine;
+}
+declare module '@v44/intelligence/nutritionKnowledge.js' {
+  const NutritionKnowledge: any;
+  export default NutritionKnowledge;
+}
+declare module '@v44/intelligence/nutritionInsights.js' {
+  const NutritionInsights: any;
+  export default NutritionInsights;
+}

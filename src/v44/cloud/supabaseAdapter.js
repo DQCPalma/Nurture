@@ -42,9 +42,10 @@
 
   function createSupabaseCloudAdapter(config) {
     const cfg = config || {};
-    const url = String(cfg.url || '').replace(/\/+$/, '');
-    const anonKey = String(cfg.anonKey || '');
-    const fetchImpl = cfg.fetch || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+    const syntheticOnly = Boolean(cfg.syntheticOnly);
+    const url = syntheticOnly ? '' : String(cfg.url || '').replace(/\/+$/, '');
+    const anonKey = syntheticOnly ? '' : String(cfg.anonKey || '');
+    const fetchImpl = syntheticOnly ? null : (cfg.fetch || (typeof fetch === 'function' ? fetch.bind(globalThis) : null));
     const persistence = cfg.persistence || null;
 
     if (cfg.serviceRoleKey) {
@@ -55,7 +56,7 @@
     let session = null;
 
     function isConfigured() {
-      return Boolean(url && anonKey && fetchImpl);
+      return !syntheticOnly && Boolean(url && anonKey && fetchImpl);
     }
 
     async function saveSession(next) {
