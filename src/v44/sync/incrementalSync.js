@@ -14,11 +14,13 @@
       ? require('../domain/schema.js')
       : root.NurtureV44 && root.NurtureV44.Domain;
 
-  const META_KEY = 'sync_engine_v45';
+  const META_KEY_PREFIX = 'sync_engine_v45';
 
   function createIncrementalSyncEngine(options) {
     const opts = options || {};
     const persistence = opts.persistence || null;
+    const namespace = opts.namespace ? String(opts.namespace) : 'default';
+    const metaKey = namespace === 'default' ? META_KEY_PREFIX : `${META_KEY_PREFIX}:${namespace}`;
     let status = opts.initialStatus || 'local-only';
     let pullCursor = Number(opts.pullCursor || opts.lastPulledRevision || 0);
     let lastPushedSeq = 0;
@@ -28,6 +30,19 @@
     const conflicts = [];
     const seenIdempotencyKeys = new Set();
     const records = new Map(); // `${collection}:${recordId}` -> { collection, recordId, revision, deletedAt, payload }
+    const listeners = new Set();
+
+    function emitChange() {
+      const snap = getSnapshot();
+      for (const fn of listeners) {
+        try { fn(snap); } catch {}
+      }
+    }
+
+    function subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    }
 
     function recordKey(collection, recordId) {
       return `${collection}:${recordId}`;
@@ -35,7 +50,8 @@
 
     async function persistState() {
       if (!persistence || typeof persistence.writeMeta !== 'function') return;
-      await persistence.writeMeta(META_KEY, {
+      await persistence.writeMeta(metaKey, {
+        namespace,
         pullCursor,
         lastPushedSeq,
         outbox: Domain.deepClone(outbox),
@@ -47,7 +63,7 @@
 
     async function hydrate() {
       if (!persistence || typeof persistence.readMeta !== 'function') return getSnapshot();
-      const saved = await persistence.readMeta(META_KEY);
+      const saved = await persistence.readMeta(metaKey);
       if (!saved) return getSnapshot();
       pullCursor = Number(saved.pullCursor || 0);
       lastPushedSeq = Number(saved.lastPushedSeq || 0);
@@ -59,6 +75,7 @@
       (saved.seenIdempotencyKeys || []).forEach((k) => seenIdempotencyKeys.add(k));
       records.clear();
       (saved.records || []).forEach(([k, v]) => records.set(k, v));
+      emitChange();
       return getSnapshot();
     }
 
@@ -81,10 +98,48 @@
       }
       seenIdempotencyKeys.add(op.idempotencyKey);
       outbox.push(op);
-      // Fire-and-forget persistence; callers can also await persistState() via flush or persist()
+      // Fire-and-forget persistence for sync callers; durable callers should use enqueueAndPersist()
       if (persistence) {
         Promise.resolve(persistState()).catch(() => {});
       }
+      emitChange();
+      return { enqueued: true, duplicate: false, op };
+    }
+
+    /**
+     * Durable enqueue: awaits persistence before confirming success.
+     * Rolls back in-memory outbox entry if persistence throws.
+     */
+    async function enqueueAndPersist(opInput) {
+      const existing = records.get(recordKey(opInput.collection, opInput.recordId));
+      const expectedRevision =
+        opInput.expectedRevision !== undefined
+          ? Number(opInput.expectedRevision)
+          : existing
+            ? Number(existing.revision || 0)
+            : 0;
+
+      const op = {
+        ...Domain.createSyncOp(opInput),
+        expectedRevision,
+      };
+
+      if (seenIdempotencyKeys.has(op.idempotencyKey)) {
+        return { enqueued: false, duplicate: true, op };
+      }
+
+      seenIdempotencyKeys.add(op.idempotencyKey);
+      outbox.push(op);
+      try {
+        await persistState();
+      } catch (err) {
+        // Roll back in-memory state if durable persistence failed
+        seenIdempotencyKeys.delete(op.idempotencyKey);
+        const idx = outbox.findIndex((item) => item.idempotencyKey === op.idempotencyKey);
+        if (idx >= 0) outbox.splice(idx, 1);
+        throw err;
+      }
+      emitChange();
       return { enqueued: true, duplicate: false, op };
     }
 
@@ -165,6 +220,7 @@
 
         status = outbox.length === 0 ? (opts.simulated ? 'synced-simulated' : 'synced') : 'partial';
         await persistState();
+        emitChange();
         return {
           pushed: batch.length,
           acknowledged,
@@ -176,6 +232,7 @@
       } catch (err) {
         status = 'offline';
         await persistState();
+        emitChange();
         throw err;
       } finally {
         flushing = false;
@@ -256,10 +313,12 @@
           await persistState();
         }
         status = opts.simulated ? 'synced-simulated' : 'synced';
+        emitChange();
         return { pages, applied: totalApplied, tombstoned: totalTombstoned, pullCursor };
       } catch (err) {
         status = 'offline';
         await persistState();
+        emitChange();
         throw err;
       }
     }
@@ -288,15 +347,27 @@
       return Domain.deepClone(conflicts);
     }
 
-    function resolveConflict(index) {
-      if (index >= 0 && index < conflicts.length) {
-        conflicts.splice(index, 1);
-        if (persistence) Promise.resolve(persistState()).catch(() => {});
+    async function resolveConflict(index, strategy) {
+      if (index < 0 || index >= conflicts.length) return;
+      const item = conflicts[index];
+      if (strategy === 'accept-server' && item.serverRecord) {
+        const key = recordKey(item.op.collection, item.op.recordId);
+        records.set(key, {
+          collection: item.op.collection,
+          recordId: item.op.recordId,
+          revision: Number(item.serverRevision || 0),
+          deletedAt: item.serverRecord.deleted_at || null,
+          payload: Domain.deepClone(item.serverRecord),
+        });
       }
+      conflicts.splice(index, 1);
+      await persistState();
+      emitChange();
     }
 
     function getSnapshot() {
       return {
+        namespace,
         status,
         pullCursor,
         lastPulledRevision: pullCursor,
@@ -309,9 +380,12 @@
     }
 
     return {
+      namespace,
       hydrate,
       persist: persistState,
+      subscribe,
       enqueue,
+      enqueueAndPersist,
       flushOutbox,
       pullAll,
       applyRemoteEvents,
@@ -323,6 +397,7 @@
       getSnapshot,
       setStatus(next) {
         status = next;
+        emitChange();
       },
     };
   }

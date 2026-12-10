@@ -209,6 +209,41 @@ BEGIN
   IF v_cnt <> 0 THEN
     RAISE EXCEPTION 'TEST 12 FAILED: revoked caregiver still saw records';
   END IF;
+
+  -- TEST 13: Direct table writes cannot bypass revision, idempotency, membership, or sync_events safeguards
+  PERFORM set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}', true);
+  BEGIN
+    INSERT INTO public.care_records (family_id, baby_id, record_type, recorded_at_raw)
+    VALUES (v_fam_a_id, v_baby_a, 'feed', '2026-12-10T12:00:00Z');
+    RAISE EXCEPTION 'TEST 13a FAILED: direct INSERT into care_records bypassed RPC';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    UPDATE public.care_records SET payload = '{"ml":9999}'::jsonb WHERE id = v_rec1;
+    RAISE EXCEPTION 'TEST 13b FAILED: direct UPDATE on care_records bypassed revision/sync_events';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO public.sync_events (family_id, collection, record_id, record_revision, payload)
+    VALUES (v_fam_a_id, 'care_records', v_rec1, 999, '{}'::jsonb);
+    RAISE EXCEPTION 'TEST 13c FAILED: direct INSERT into sync_events succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    DELETE FROM public.sync_applied_ops WHERE family_id = v_fam_a_id;
+    RAISE EXCEPTION 'TEST 13d FAILED: direct DELETE on sync_applied_ops succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO public.family_memberships (family_id, user_id, role)
+    VALUES (v_fam_a_id, '44444444-4444-4444-8444-444444444444', 'owner');
+    RAISE EXCEPTION 'TEST 13e FAILED: direct INSERT into family_memberships bypassed RPC';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 END $$;
 
 ROLLBACK;

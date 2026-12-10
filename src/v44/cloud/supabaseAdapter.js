@@ -79,7 +79,7 @@
       return session ? { ...session } : null;
     }
 
-    async function request(path, options) {
+    async function rawRequest(path, options) {
       if (!isConfigured()) {
         throw new Error('Supabase cloud is not configured (running in local-only mode).');
       }
@@ -111,22 +111,64 @@
       return data;
     }
 
+    // Automatically refreshes expired access token once on 401 before failing.
+    async function request(path, options) {
+      try {
+        return await rawRequest(path, options);
+      } catch (err) {
+        const isAuthEndpoint = path.startsWith('/auth/v1/token') || path.startsWith('/auth/v1/signup');
+        if (err && err.status === 401 && !isAuthEndpoint && session?.refresh_token) {
+          try {
+            await refreshSession();
+            return await rawRequest(path, options);
+          } catch {
+            await saveSession(null);
+            throw err;
+          }
+        }
+        throw err;
+      }
+    }
+
     async function rpc(fnName, params) {
       return request(`/rest/v1/rpc/${fnName}`, { method: 'POST', body: params || {} });
     }
 
+    function getUserId(s) {
+      const target = s || session;
+      return target?.user?.id || target?.user_id || null;
+    }
+
+    function isEmailConfirmed(s) {
+      const target = s || session;
+      return Boolean(target?.user?.email_confirmed_at || target?.user?.confirmed_at);
+    }
+
+    async function getSelectedFamily(userId) {
+      const uid = userId || getUserId();
+      if (!uid || !persistence || typeof persistence.readMeta !== 'function') return null;
+      return persistence.readMeta(`selected_family:${uid}`);
+    }
+
+    async function setSelectedFamily(familyId, userId) {
+      const uid = userId || getUserId();
+      if (!uid || !persistence || typeof persistence.writeMeta !== 'function') return;
+      await persistence.writeMeta(`selected_family:${uid}`, familyId || null);
+    }
+
     // --- Auth ---
     async function signUp(email, password, metadata) {
-      const data = await request('/auth/v1/signup', {
+      const data = await rawRequest('/auth/v1/signup', {
         method: 'POST',
         body: { email: String(email).trim(), password, data: metadata || {} },
       });
+      const needsEmailConfirmation = !data?.access_token;
       if (data?.access_token) await saveSession(data);
-      return data;
+      return { ...data, needsEmailConfirmation };
     }
 
     async function signInWithPassword(email, password) {
-      const data = await request('/auth/v1/token?grant_type=password', {
+      const data = await rawRequest('/auth/v1/token?grant_type=password', {
         method: 'POST',
         body: { email: String(email).trim(), password },
       });
@@ -135,22 +177,57 @@
     }
 
     async function signInWithMagicLink(email, redirectTo) {
-      return request('/auth/v1/otp', {
+      return rawRequest('/auth/v1/otp', {
         method: 'POST',
         body: { email: String(email).trim(), create_user: true, ...(redirectTo ? { email_redirect_to: redirectTo } : {}) },
       });
     }
 
     async function recoverPassword(email, redirectTo) {
-      return request('/auth/v1/recover', {
+      return rawRequest('/auth/v1/recover', {
         method: 'POST',
         body: { email: String(email).trim(), ...(redirectTo ? { redirect_to: redirectTo } : {}) },
       });
     }
 
+    async function updatePassword(newPassword) {
+      if (!session?.access_token) {
+        throw new Error('Recovery or authenticated session is required to set a new password.');
+      }
+      return request('/auth/v1/user', {
+        method: 'PUT',
+        body: { password: newPassword },
+      });
+    }
+
+    /**
+     * Parses Supabase auth redirect hash (#access_token=...&refresh_token=...&type=recovery|signup)
+     * and persists the session so email confirmation and password recovery complete cleanly.
+     */
+    async function consumeAuthRedirectFromUrl(hashString) {
+      const rawHash = typeof hashString === 'string'
+        ? hashString
+        : (typeof window !== 'undefined' ? window.location.hash : '');
+      if (!rawHash || !rawHash.includes('access_token=')) return null;
+      const params = new URLSearchParams(rawHash.replace(/^#/, ''));
+      const access_token = params.get('access_token');
+      const refresh_token = params.get('refresh_token');
+      const type = params.get('type') || 'magiclink';
+      if (!access_token) return null;
+
+      await saveSession({ access_token, refresh_token, token_type: params.get('token_type') || 'bearer' });
+      try {
+        const user = await rawRequest('/auth/v1/user', { method: 'GET' });
+        await saveSession({ access_token, refresh_token, token_type: 'bearer', user });
+      } catch {
+        // Keep token session even if /user fetch fails offline
+      }
+      return { type, session: getSession() };
+    }
+
     async function refreshSession() {
       if (!session?.refresh_token) return null;
-      const data = await request('/auth/v1/token?grant_type=refresh_token', {
+      const data = await rawRequest('/auth/v1/token?grant_type=refresh_token', {
         method: 'POST',
         body: { refresh_token: session.refresh_token },
       });
@@ -161,7 +238,7 @@
     async function signOut() {
       try {
         if (session?.access_token && isConfigured()) {
-          await request('/auth/v1/logout', { method: 'POST' });
+          await rawRequest('/auth/v1/logout', { method: 'POST' });
         }
       } finally {
         await saveSession(null);
@@ -232,6 +309,8 @@
 
     function attachAutoSync(syncEngine, familyId, opts) {
       const intervalMs = (opts && opts.intervalMs) || 30000;
+      const onSync = opts && typeof opts.onSync === 'function' ? opts.onSync : null;
+      const onError = opts && typeof opts.onError === 'function' ? opts.onError : null;
       const transports = createSyncTransports(familyId);
       let stopped = false;
 
@@ -241,9 +320,16 @@
           syncEngine.setStatus('offline');
           return null;
         }
-        const pushRes = await syncEngine.flushOutbox(transports.pushTransport);
-        const pullRes = await syncEngine.pullAll(transports.pullTransport);
-        return { pushRes, pullRes };
+        try {
+          const pushRes = await syncEngine.flushOutbox(transports.pushTransport);
+          const pullRes = await syncEngine.pullAll(transports.pullTransport);
+          const out = { pushRes, pullRes };
+          if (onSync) onSync(out);
+          return out;
+        } catch (err) {
+          if (onError) onError(err);
+          throw err;
+        }
       }
 
       const onOnline = () => { syncOnce().catch(() => {}); };
@@ -254,6 +340,10 @@
       if (typeof window !== 'undefined') window.addEventListener('online', onOnline);
       if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
       const timer = setInterval(() => { syncOnce().catch(() => {}); }, intervalMs);
+
+      if (!opts || opts.syncImmediately !== false) {
+        syncOnce().catch(() => {});
+      }
 
       return {
         syncOnce,
@@ -266,15 +356,62 @@
       };
     }
 
+    /**
+     * Explicit authorization gate for transferring existing local-only records into a cloud family.
+     * Never transfers silently; durably enqueues into the target family's isolated outbox.
+     */
+    async function authorizeLocalTransferToFamily({ baby, entries, targetSyncEngine, authorized }) {
+      if (authorized !== true) {
+        throw new Error('Explicit user authorization is required before uploading existing local records.');
+      }
+      if (!targetSyncEngine || typeof targetSyncEngine.enqueueAndPersist !== 'function') {
+        throw new Error('Target family sync engine is required.');
+      }
+      let queued = 0;
+      if (baby) {
+        await targetSyncEngine.enqueueAndPersist({
+          collection: 'babies',
+          recordId: baby.id,
+          action: 'upsert',
+          payload: { name: baby.name, birth_raw: baby.birth, feeding_mode: baby.feeding || 'mixed' },
+          idempotencyKey: `transfer-baby-${targetSyncEngine.namespace}-${baby.id}`,
+        });
+        queued++;
+      }
+      for (const item of entries || []) {
+        await targetSyncEngine.enqueueAndPersist({
+          collection: 'care_records',
+          recordId: item.id,
+          action: 'upsert',
+          payload: {
+            baby_id: item.babyId || (baby && baby.id),
+            record_type: item.type || 'feed',
+            recorded_at: item.at,
+            recorded_at_raw: item.at,
+            payload: { summary: item.summary, ml: item.ml },
+          },
+          idempotencyKey: `transfer-rec-${targetSyncEngine.namespace}-${item.id}`,
+        });
+        queued++;
+      }
+      return { transferred: true, queued };
+    }
+
     return {
       mode: isConfigured() ? 'supabase-cloud' : 'local-only',
       isConfigured,
       getSession,
+      getUserId,
+      isEmailConfirmed,
+      getSelectedFamily,
+      setSelectedFamily,
       restoreSession,
       signUp,
       signInWithPassword,
       signInWithMagicLink,
       recoverPassword,
+      updatePassword,
+      consumeAuthRedirectFromUrl,
       refreshSession,
       signOut,
       createFamily,
@@ -285,6 +422,7 @@
       revokeMembership,
       createSyncTransports,
       attachAutoSync,
+      authorizeLocalTransferToFamily,
       sha256Hex,
     };
   }

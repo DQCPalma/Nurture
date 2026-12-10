@@ -34,6 +34,7 @@ jobs:
           node test_report.cjs
           node test_v44_migration.cjs
           node test_v45_sync.cjs
+          node test_v451_integration.cjs
 
   v45-postgres-rls:
     runs-on: ubuntu-latest
@@ -62,6 +63,7 @@ jobs:
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090002_v44_rls_policies.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090003_v44_incremental_sync.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100001_v45_sync_security_hardening.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100002_v451_enforce_rpc_only_writes.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/tests/rls_and_sync_test.sql
 
   v45-shell-build:
