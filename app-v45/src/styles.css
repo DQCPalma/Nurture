@@ -512,3 +512,46 @@ input[type="text"], input[type="email"], input[type="password"], input[type="num
 }
 .chart-lbl { font-size: 11px; color: var(--muted); }
 .chart-val { font-size: 11px; font-weight: 600; }
+
+/* ---------- V5.0: accessibility, desktop density, account lifecycle & notifications ---------- */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -48px;
+  z-index: 100;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  text-decoration: none;
+}
+.skip-link:focus { top: 8px; }
+a:focus-visible, summary:focus-visible, .chip:focus-visible, .tab-btn:focus-visible, .nav-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+.subhead { font-size: 14px; margin: 4px 0 6px; }
+.alarm-warning {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-size: 13px;
+}
+.danger-zone { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+.danger-zone > summary { cursor: pointer; font-weight: 600; color: var(--danger, #b42318); }
+.danger-zone[open] > summary { margin-bottom: 8px; }
+.scope-list { margin: 0 0 10px; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+.scope-blocked { color: var(--danger, #b42318); }
+.whats-new-list { margin: 10px 0; padding-left: 18px; display: grid; gap: 8px; }
+
+/* Desktop information density: wider canvas and a two-column card grid on the More tab */
+@media (min-width: 1180px) {
+  .main-area { max-width: 1180px; }
+  .more-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .more-grid > .card { margin: 0; }
+}

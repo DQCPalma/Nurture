@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0.0-rc.1 — Commercial Edition (not deployed)
+- Server-side account deletion: Edge Function `delete-account` + atomic `nurture_admin_purge_account_data` (migration 0010); re-authentication, confirmation, idempotency, rate limit, sole-owner protection, retry-safe; client scope explanation and local cache purge.
+- Standards-based Web Push boundaries: per-device subscriptions, delivery ledger (scheduled/delivered/acknowledged/expired/failed), time-zone quiet hours, dedupe, invalid-subscription cleanup, generic payloads, `send-push` dispatcher, SW push handlers. Physical-device delivery NOT verified.
+- Encrypted backup tool with integrity manifest and isolated SQLite restore + reconciliation (`tools/backup`).
+- Fix: "Delete local data" no longer queues sync deletes that could erase shared family records.
+- UX: What's New, version card, JSON data export, accessibility (skip link, focus, reduced motion), desktop grid, 70+ strings now translated PT/EN/ES.
+- Product Intelligence contracts (evidence, age, non-diagnostic guards); store listing/privacy drafts; sanitised live acceptance scripts; docs/TESTING.md.
+
 ## 4.3.1 — Git baseline / Nurture branding
 - Imported the complete V4.3.1 code and historical technical docs.
 - Changed visible product name and app metadata to Nurture; preserved compatibility identifiers.

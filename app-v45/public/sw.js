@@ -1,11 +1,11 @@
-/* Nurture V4.8 — Safe Offline App-Shell Service Worker
+/* Nurture V5.0 — Safe Offline App-Shell Service Worker + privacy-safe Web Push display
  * Security & isolation invariants:
  * - Precaches static shell + exact versioned Vite React assets from ./precache-manifest.json for offline startup.
  * - NEVER caches authenticated requests, API calls, Supabase endpoints, or non-GET requests.
  * - Cleans up ONLY Nurture-owned caches (prefix 'nurture-universal-shell-').
  */
 const CACHE_PREFIX = 'nurture-universal-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}v4.9.1`;
+const CACHE_NAME = `${CACHE_PREFIX}v5.0.0-rc.1`;
 const SHELL_ASSETS = [
   './',
   './manifest.webmanifest',
@@ -105,6 +105,44 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => cached);
       return cached || networkFetch;
+    })
+  );
+});
+
+// --- V5.0 Web Push (generic payloads only; see src/v44/notifications/webPush.js) ---
+const PUSH_KINDS = ['family_update', 'feed_reminder', 'appointment_reminder', 'sleep_reminder'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
+  const kind = PUSH_KINDS.includes(data.kind) ? data.kind : 'family_update';
+  const body = typeof data.body === 'string' ? data.body.slice(0, 160) : 'Nurture';
+  const deliveryId = typeof data.deliveryId === 'string' && UUID_RE.test(data.deliveryId) ? data.deliveryId : null;
+  event.waitUntil(
+    self.registration.showNotification('Nurture', {
+      body,
+      tag: `nurture-${kind}`,
+      icon: './icon-192.png',
+      badge: './icon-192.png',
+      data: { deliveryId, kind },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const id = event.notification.data && event.notification.data.deliveryId;
+  const target = new URL(id ? `./?ack=${encodeURIComponent(id)}` : './', self.registration.scope).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.startsWith(self.registration.scope) && 'focus' in c) {
+          c.postMessage({ type: 'NURTURE_PUSH_ACK', deliveryId: id || null });
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(target);
     })
   );
 });

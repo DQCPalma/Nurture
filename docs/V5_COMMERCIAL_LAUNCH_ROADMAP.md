@@ -1,5 +1,9 @@
 # Nurture V5.0 — Commercial Launch Readiness & Rollback Guide
 
+> **Status update (5.0.0-rc.1, branch `feature/v50-commercial-edition`):** items 1, 2 and 5 now have code, tests and
+> documentation, but none of them is deployed. See [V50_COMMERCIAL_EDITION.md](./V50_COMMERCIAL_EDITION.md),
+> [BACKUP_AND_RECOVERY.md](./BACKUP_AND_RECOVERY.md) and `store/v50/`. Items 3, 4 and 6 remain external launch gates.
+
 This document lists the remaining non-code and engineering gates required before public commercial launch (V5.0), plus the rollback procedure for the live `nurture-beta` deployment.
 
 ## 1. Remaining Commercial Launch Requirements

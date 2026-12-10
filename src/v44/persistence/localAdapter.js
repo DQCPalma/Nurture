@@ -36,6 +36,9 @@
       async writeRaw(fullKey, value) {
         store.set(fullKey, Domain.deepClone(value));
       },
+      async deleteRaw(fullKey) {
+        store.delete(fullKey);
+      },
     };
   }
 
@@ -122,6 +125,9 @@
       async writeRaw(fullKey, value) {
         await tx('readwrite', (s) => s.put(Domain.deepClone(value), fullKey));
       },
+      async deleteRaw(fullKey) {
+        await tx('readwrite', (s) => s.delete(fullKey));
+      },
     };
   }
 
@@ -204,6 +210,7 @@
       async listKeys() { await ensureMigrated(); return target.listKeys(); },
       async readRaw(fullKey) { await ensureMigrated(); return target.readRaw(fullKey); },
       async writeRaw(fullKey, value) { await ensureMigrated(); return target.writeRaw(fullKey, value); },
+      async deleteRaw(fullKey) { await ensureMigrated(); return target.deleteRaw(fullKey); },
     };
   }
 

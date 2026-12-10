@@ -23,16 +23,50 @@ export function toLocalDateTimeInput(d = new Date()): string {
   return `${y}-${m}-${day}T${h}:${min}`;
 }
 
+// V5.0: display strings follow the UI language (set by App on every render; data values are never translated).
+type HelperLocale = 'pt-PT' | 'en' | 'es-ES';
+let HELPERS_LOCALE: HelperLocale = 'pt-PT';
+export function setHelpersLocale(locale: HelperLocale) {
+  HELPERS_LOCALE = locale === 'en' || locale === 'es-ES' ? locale : 'pt-PT';
+}
+const H: Record<string, [string, string, string]> = {
+  age_unknown: ['Idade não registada', 'Age not recorded', 'Edad no registrada'],
+  day: ['dia', 'day', 'día'], days: ['dias', 'days', 'días'],
+  month: ['mês', 'month', 'mes'], months: ['meses', 'months', 'meses'], and: ['e', 'and', 'y'],
+  just_now: ['agora mesmo', 'just now', 'ahora mismo'], ago: ['há', '', 'hace'], ago_suffix: ['', ' ago', ''],
+  formula: ['Fórmula', 'Formula', 'Fórmula'], expressed: ['Leite materno (biberão)', 'Expressed milk (bottle)', 'Leche materna (biberón)'],
+  breast: ['Peito', 'Breast', 'Pecho'], mixed: ['Misto', 'Mixed', 'Mixta'], feed: ['Toma', 'Feed', 'Toma'],
+  wet: ['Xixi', 'Wet', 'Pipí'], dirty: ['Cocó', 'Dirty', 'Caca'], both: ['Xixi e cocó', 'Wet and dirty', 'Pipí y caca'], not_recorded: ['Não registado', 'Not recorded', 'No registrado'],
+  no_volume: ['Sem volume', 'No volume', 'Sin volumen'], diaper: ['Fralda', 'Diaper', 'Pañal'], sleep: ['Sono', 'Sleep', 'Sueño'],
+  no_duration: ['Duração não registada', 'Duration not recorded', 'Duración no registrada'], growth: ['Crescimento', 'Growth', 'Crecimiento'],
+  measurement: ['Medição', 'Measurement', 'Medición'], hc: ['PC', 'HC', 'PC'], health: ['Saúde', 'Health', 'Salud'], entry: ['Registo', 'Entry', 'Registro'],
+  appointment: ['Consulta', 'Appointment', 'Cita'], scheduled: ['Agendamento', 'Scheduled', 'Programada'], observation: ['Observação', 'Observation', 'Observación'],
+  solid_food: ['Alimentação sólida', 'Solid food', 'Alimentación sólida'], memory: ['Memória', 'Memory', 'Recuerdo'],
+  sync_conflict: ['Alteração em conflito · rever', 'Conflicting change · review', 'Cambio en conflicto · revisar'],
+  sync_syncing: ['A sincronizar…', 'Syncing…', 'Sincronizando…'], offline: ['Sem ligação', 'Offline', 'Sin conexión'],
+  to_send: ['por enviar', 'to send', 'por enviar'], saved_locally: ['guardado localmente', 'saved locally', 'guardado localmente'],
+  sync_demo: ['Demo local (cloud simulada)', 'Local demo (simulated cloud)', 'Demo local (nube simulada)'],
+  sync_synced: ['Família sincronizada', 'Family synced', 'Familia sincronizada'], sync_local: ['Só neste dispositivo', 'This device only', 'Solo en este dispositivo'],
+};
+function h(key: string): string {
+  const row = H[key];
+  if (!row) return key;
+  return HELPERS_LOCALE === 'en' ? row[1] : HELPERS_LOCALE === 'es-ES' ? row[2] : row[0];
+}
+function ago(text: string): string {
+  return HELPERS_LOCALE === 'en' ? `${text}${h('ago_suffix')}` : `${h('ago')} ${text}`;
+}
+
 export function formatBabyAge(birthIso: string): string {
-  if (!birthIso) return 'Idade não registada';
+  if (!birthIso) return h('age_unknown');
   const birth = new Date(birthIso);
-  if (Number.isNaN(birth.getTime())) return 'Idade não registada';
+  if (Number.isNaN(birth.getTime())) return h('age_unknown');
   const diffDays = Math.max(0, Math.floor((Date.now() - birth.getTime()) / 86400000));
-  if (diffDays < 30) return diffDays === 1 ? '1 dia' : `${diffDays} dias`;
+  if (diffDays < 30) return diffDays === 1 ? `1 ${h('day')}` : `${diffDays} ${h('days')}`;
   const months = Math.floor(diffDays / 30.4375);
   const remDays = Math.floor(diffDays - months * 30.4375);
-  const mLabel = months === 1 ? '1 mês' : `${months} meses`;
-  if (months < 12 && remDays > 0) return `${mLabel} e ${remDays} d`;
+  const mLabel = months === 1 ? `1 ${h('month')}` : `${months} ${h('months')}`;
+  if (months < 12 && remDays > 0) return `${mLabel} ${h('and')} ${remDays} d`;
   return mLabel;
 }
 
@@ -40,11 +74,11 @@ export function formatElapsed(iso: string): string {
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return '—';
   const mins = Math.max(0, Math.floor((Date.now() - t) / 60000));
-  if (mins < 1) return 'agora mesmo';
-  if (mins < 60) return `há ${mins} min`;
-  const h = Math.floor(mins / 60);
+  if (mins < 1) return h('just_now');
+  if (mins < 60) return ago(`${mins} min`);
+  const hh = Math.floor(mins / 60);
   const m = mins % 60;
-  return m > 0 ? `há ${h}h ${String(m).padStart(2, '0')}m` : `há ${h}h`;
+  return ago(m > 0 ? `${hh}h ${String(m).padStart(2, '0')}m` : `${hh}h`);
 }
 
 export function formatDuration(minutes: number): string {
@@ -58,75 +92,75 @@ export function formatDuration(minutes: number): string {
 export function formatTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleTimeString(HELPERS_LOCALE, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function formatShortDate(dayKey: string): string {
   const d = new Date(`${dayKey}T12:00:00`);
   if (Number.isNaN(d.getTime())) return dayKey;
-  return d.toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' });
+  return d.toLocaleDateString(HELPERS_LOCALE, { day: 'numeric', month: 'short' });
 }
 
 export function methodLabel(method?: FeedMethod | string): string {
   switch (method) {
-    case 'formula': return 'Fórmula';
-    case 'expressed': return 'Leite materno (biberão)';
-    case 'breast': return 'Peito';
-    case 'mixed': return 'Misto';
-    default: return 'Toma';
+    case 'formula': return h('formula');
+    case 'expressed': return h('expressed');
+    case 'breast': return h('breast');
+    case 'mixed': return h('mixed');
+    default: return h('feed');
   }
 }
 
 export function diaperLabel(d?: DiaperState | null): string {
   switch (d) {
-    case 'wet': return 'Xixi';
-    case 'dirty': return 'Cocó';
-    case 'both': return 'Xixi e cocó';
-    case 'unknown': return 'Não registado';
+    case 'wet': return h('wet');
+    case 'dirty': return h('dirty');
+    case 'both': return h('both');
+    case 'unknown': return h('not_recorded');
     default: return '';
   }
 }
 
 export function describeRecord(r: CareRecordItem): { title: string; detail: string } {
   if (r.type === 'feed') {
-    const qty = typeof r.ml === 'number' && r.ml > 0 ? `${r.ml} ml` : 'Sem volume';
+    const qty = typeof r.ml === 'number' && r.ml > 0 ? `${r.ml} ml` : h('no_volume');
     const dTag = r.diaper && r.diaper !== 'unknown' ? ` · ${diaperLabel(r.diaper)}` : '';
     return { title: `${methodLabel(r.method)} · ${qty}`, detail: `${r.note || ''}${dTag}`.replace(/^ · /, '') };
   }
   if (r.type === 'diaper') {
-    return { title: `Fralda · ${diaperLabel(r.diaper || 'unknown')}`, detail: r.note || '' };
+    return { title: `${h('diaper')} · ${diaperLabel(r.diaper || 'unknown')}`, detail: r.note || '' };
   }
   if (r.type === 'sleep') {
-    return { title: `Sono · ${r.minutes ? formatDuration(r.minutes) : 'Duração não registada'}`, detail: r.note || '' };
+    return { title: `${h('sleep')} · ${r.minutes ? formatDuration(r.minutes) : h('no_duration')}`, detail: r.note || '' };
   }
   if (r.type === 'growth') {
     const parts: string[] = [];
     if (r.weight_g) parts.push(`${(r.weight_g / 1000).toFixed(2)} kg`);
     if (r.length_cm) parts.push(`${r.length_cm} cm`);
-    if (r.head_cm) parts.push(`PC ${r.head_cm} cm`);
-    return { title: `Crescimento · ${parts.join(' · ') || 'Medição'}`, detail: r.note || '' };
+    if (r.head_cm) parts.push(`${h('hc')} ${r.head_cm} cm`);
+    return { title: `${h('growth')} · ${parts.join(' · ') || h('measurement')}`, detail: r.note || '' };
   }
   if (r.type === 'health') {
     const temp = r.temperature ? `${r.temperature.toFixed(1)} °C` : '';
-    return { title: `Saúde · ${r.title || temp || 'Registo'}`, detail: [temp && r.title ? temp : '', r.note || ''].filter(Boolean).join(' · ') };
+    return { title: `${h('health')} · ${r.title || temp || h('entry')}`, detail: [temp && r.title ? temp : '', r.note || ''].filter(Boolean).join(' · ') };
   }
   if (r.type === 'appointment') {
-    return { title: `Consulta · ${r.title || 'Agendamento'}`, detail: r.note || '' };
+    return { title: `${h('appointment')} · ${r.title || h('scheduled')}`, detail: r.note || '' };
   }
   if (r.type === 'observation') {
-    return { title: 'Observação', detail: r.note || '' };
+    return { title: h('observation'), detail: r.note || '' };
   }
-  return { title: r.type === 'food' ? 'Alimentação sólida' : 'Memória', detail: r.note || '' };
+  return { title: r.type === 'food' ? h('solid_food') : h('memory'), detail: r.note || '' };
 }
 
 export function friendlySyncLabel(status: string, pending: number, conflicts: number, isDemo: boolean): string {
-  if (conflicts > 0) return 'Alteração em conflito · rever';
-  if (status === 'syncing') return 'A sincronizar…';
-  if (status === 'offline') return pending > 0 ? `Sem ligação · ${pending} por enviar` : 'Sem ligação · guardado localmente';
-  if (status === 'partial') return `${pending} por enviar`;
-  if (status === 'synced-simulated' || isDemo) return 'Demo local (cloud simulada)';
-  if (status === 'synced') return 'Família sincronizada';
-  return 'Só neste dispositivo';
+  if (conflicts > 0) return h('sync_conflict');
+  if (status === 'syncing') return h('sync_syncing');
+  if (status === 'offline') return pending > 0 ? `${h('offline')} · ${pending} ${h('to_send')}` : `${h('offline')} · ${h('saved_locally')}`;
+  if (status === 'partial') return `${pending} ${h('to_send')}`;
+  if (status === 'synced-simulated' || isDemo) return h('sync_demo');
+  if (status === 'synced') return h('sync_synced');
+  return h('sync_local');
 }
 
 /**

@@ -300,6 +300,67 @@
       return res;
     }
 
+    // V5.0: complete account deletion through the server-side Edge Function (service role stays server-side).
+    // Uses rawRequest (no silent refresh) so a retry after a completed deletion reports clearly.
+    async function deleteAccountCompletely({ confirmText, password, idempotencyKey }) {
+      const res = await rawRequest('/functions/v1/delete-account', {
+        method: 'POST',
+        body: { confirmText, password: password || undefined, idempotencyKey },
+      });
+      if (res && res.ok) await saveSession(null);
+      return res;
+    }
+
+    // V5.0: per-device standards-based Web Push subscription (endpoint + keys only; no baby data).
+    async function registerPushSubscription({ deviceId, platform, subscription }) {
+      const json = subscription && typeof subscription.toJSON === 'function' ? subscription.toJSON() : subscription;
+      if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) throw new Error('Invalid push subscription');
+      return rpc('nurture_register_push_subscription', {
+        p_device_id: deviceId,
+        p_platform: platform || 'web-pwa',
+        p_endpoint: json.endpoint,
+        p_p256dh: json.keys.p256dh,
+        p_auth: json.keys.auth,
+      });
+    }
+
+    async function removePushSubscription(deviceId) {
+      return rpc('nurture_remove_push_subscription', { p_device_id: deviceId });
+    }
+
+    // V5.0: reminders are computed on the device (deterministic local rules); the server stores kind + time only.
+    async function scheduleReminder({ deviceId, kind, at, dedupeKey, expiresAt }) {
+      return rpc('nurture_schedule_reminder', {
+        p_device_id: deviceId,
+        p_kind: kind,
+        p_scheduled_for: at,
+        p_dedupe_key: dedupeKey,
+        p_expires_at: expiresAt || null,
+      });
+    }
+
+    async function saveNotificationPreferences({ deviceId, enabled, timezone, caregiverUpdates, feedReminders, appointmentReminders, sleepReminders, quietStartHour, quietEndHour }) {
+      const uid = getUserId();
+      if (!uid) throw new Error('Authentication required');
+      const row = { user_id: uid, device_id: deviceId, enabled: Boolean(enabled), updated_at: new Date().toISOString() };
+      if (timezone !== undefined) row.timezone = timezone;
+      if (caregiverUpdates !== undefined) row.caregiver_updates = Boolean(caregiverUpdates);
+      if (feedReminders !== undefined) row.feed_reminders = Boolean(feedReminders);
+      if (appointmentReminders !== undefined) row.appointment_reminders = Boolean(appointmentReminders);
+      if (sleepReminders !== undefined) row.sleep_reminders = Boolean(sleepReminders);
+      if (quietStartHour !== undefined) row.quiet_start_hour = quietStartHour;
+      if (quietEndHour !== undefined) row.quiet_end_hour = quietEndHour;
+      return request('/rest/v1/notification_preferences', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: row,
+      });
+    }
+
+    async function acknowledgeNotification(deliveryId) {
+      return rpc('nurture_acknowledge_notification', { p_delivery_id: deliveryId });
+    }
+
     async function transferFamilyOwnership(familyId, newOwnerUserId) {
       return rpc('nurture_transfer_family_ownership', {
         p_family_id: familyId,
@@ -468,6 +529,12 @@
       acceptInvitation,
       revokeMembership,
       deleteMyCloudAccountData,
+      deleteAccountCompletely,
+      registerPushSubscription,
+      removePushSubscription,
+      acknowledgeNotification,
+      scheduleReminder,
+      saveNotificationPreferences,
       transferFamilyOwnership,
       deleteFamily,
       savePrivacySettings,

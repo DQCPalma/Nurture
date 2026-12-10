@@ -60,3 +60,11 @@ declare module '@www/vault42.js' {
   const FCVault: any;
   export default FCVault;
 }
+declare module '@v44/account/deletionPolicy.js' {
+  const AccountDeletion: any;
+  export default AccountDeletion;
+}
+declare module '@v44/notifications/webPush.js' {
+  const WebPush: any;
+  export default WebPush;
+}

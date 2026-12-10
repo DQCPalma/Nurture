@@ -111,7 +111,7 @@ async function run() {
   });
 
   await test('Centralized version & platform adapter boundaries', async () => {
-    assert.ok(typeof Version.APP_VERSION === 'string' && Version.APP_VERSION.startsWith('4.'));
+    assert.ok(typeof Version.APP_VERSION === 'string' && /^[45]\./.test(Version.APP_VERSION));
     assert.equal(Version.CANONICAL_IDB_NAME, 'nurture-universal-local');
     assert.equal(Platform.detectPlatform(), 'node');
     const pushCaps = Platform.getFamilyPushCapabilities();

@@ -188,7 +188,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
   }
 
   return (
-    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Registo rápido">
+    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label={t('nav_quick')}>
       <div className="sheet">
         <div className="card-head">
           <h2 className="card-title">{editingRecord ? t('ql_edit') : `${t('ql_new')} · ${baby.name}`}</h2>
@@ -214,9 +214,9 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 {(['growth', 'health', 'food', 'memory', 'appointment', 'observation'] as SheetKind[]).map((k) => (
                   <button key={k} type="button" className={`chip ${kind === k ? 'active' : ''}`} onClick={() => setKind(k)}>
                     {k === 'growth'
-                      ? 'Crescimento'
+                      ? t('filter_growth')
                       : k === 'health'
-                        ? 'Saúde'
+                        ? t('filter_health')
                         : k === 'food'
                           ? 'Sólidos'
                           : k === 'memory'
@@ -235,7 +235,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
           {kind === 'feed' && (
             <>
               <div className="field">
-                <label>Método</label>
+                <label>{t('ql_method')}</label>
                 <div className="chip-group">
                   {(['formula', 'expressed', 'breast', 'mixed'] as FeedMethod[]).map((m) => (
                     <button key={m} type="button" className={`chip ${method === m ? 'active' : ''}`} onClick={() => setMethod(m)}>
@@ -245,7 +245,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 </div>
               </div>
               <div className="field">
-                <label htmlFor="ql-ml">Quantidade (ml — opcional)</label>
+                <label htmlFor="ql-ml">{t('ql_qty')}</label>
                 <input
                   id="ql-ml"
                   type="number"
@@ -254,7 +254,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                   max={1500}
                   value={mlText}
                   onChange={(e) => setMlText(e.target.value)}
-                  placeholder="Insere o volume real (ml)"
+                  placeholder={t('ql_qty_ph')}
                 />
                 {lastFeedMl !== null && (
                   <div className="row" style={{ marginTop: 6 }}>
@@ -265,7 +265,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 )}
               </div>
               <div className="field">
-                <label>Fralda nesta toma (opcional)</label>
+                <label>{t('ql_diaper_opt')}</label>
                 <div className="chip-group">
                   {([['', 'Omitir'], ['wet', 'Xixi'], ['dirty', 'Cocó'], ['both', 'Ambos'], ['unknown', 'Não registado']] as const).map(([val, lbl]) => (
                     <button key={lbl} type="button" className={`chip ${diaper === val ? 'active' : ''}`} onClick={() => setDiaper(val)}>
@@ -293,7 +293,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
           {kind === 'sleep' && (
             <>
               <div className="field">
-                <label>Cronómetro de sono</label>
+                <label>{t('ql_sleep_timer')}</label>
                 <div className="row">
                   {!sleepTimerStart ? (
                     <button type="button" className="btn" onClick={onStartSleepTimer}>
@@ -307,7 +307,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 </div>
               </div>
               <div className="field">
-                <label htmlFor="ql-min">Ou duração manual (minutos)</label>
+                <label htmlFor="ql-min">{t('ql_sleep_manual')}</label>
                 <input
                   id="ql-min"
                   type="number"
@@ -356,12 +356,12 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
           )}
 
           <div className="field">
-            <label htmlFor="ql-at">Data e hora</label>
+            <label htmlFor="ql-at">{t('ql_datetime')}</label>
             <input id="ql-at" type="datetime-local" value={atInput} onChange={(e) => setAtInput(e.target.value)} required />
           </div>
 
           <div className="field">
-            <label htmlFor="ql-note">Nota (opcional)</label>
+            <label htmlFor="ql-note">{t('ql_note')}</label>
             <input id="ql-note" type="text" value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Observação curta" />
           </div>
 

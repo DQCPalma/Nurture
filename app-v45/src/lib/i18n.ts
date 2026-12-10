@@ -4,6 +4,13 @@ const STORAGE_KEY = 'nurture-locale';
 
 const DICT: Record<Locale, Record<string, string>> = {
   'pt-PT': {
+    demo_strip: 'DEMO · 100% dados sintéticos · Motor local real · Cloud simulada (sem rede)',
+    exit_demo: 'Sair da demo',
+    skip_to_content: 'Saltar para o conteúdo',
+    appearance_title: 'Aparência, idioma e demo',
+    switch_to: 'Alternar para',
+    demo_off: 'Desativar modo Demo',
+    demo_on: 'Abrir modo Demo (sintético)',
     nav_today: 'Hoje',
     nav_history: 'Histórico',
     nav_quick: 'Registo rápido',
@@ -108,6 +115,13 @@ const DICT: Record<Locale, Record<string, string>> = {
     pt_save_prefs: 'Guardar preferências',
   },
   en: {
+    demo_strip: 'DEMO · 100% synthetic data · Real local engine · Simulated cloud (no network)',
+    exit_demo: 'Exit demo',
+    skip_to_content: 'Skip to content',
+    appearance_title: 'Appearance, language and demo',
+    switch_to: 'Switch to',
+    demo_off: 'Turn off Demo mode',
+    demo_on: 'Open Demo mode (synthetic)',
     nav_today: 'Today',
     nav_history: 'History',
     nav_quick: 'Quick Log',
@@ -212,6 +226,13 @@ const DICT: Record<Locale, Record<string, string>> = {
     pt_save_prefs: 'Save preferences',
   },
   'es-ES': {
+    demo_strip: 'DEMO · 100% datos sintéticos · Motor local real · Nube simulada (sin red)',
+    exit_demo: 'Salir de la demo',
+    skip_to_content: 'Saltar al contenido',
+    appearance_title: 'Apariencia, idioma y demo',
+    switch_to: 'Cambiar a',
+    demo_off: 'Desactivar modo Demo',
+    demo_on: 'Abrir modo Demo (sintético)',
     nav_today: 'Hoy',
     nav_history: 'Historial',
     nav_quick: 'Registro rápido',

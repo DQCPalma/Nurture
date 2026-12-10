@@ -7,6 +7,7 @@ import LegacyMigration from '@v44/migration/legacyMigration.js';
 import Platform from '@v44/platform/adapters.js';
 import type { BabyProfile, CareRecordItem, ConflictItem, FamilySummary, FeedMethod, NavTab, ThemeMode } from './types';
 import { detectLocale, saveLocale, translate, type Locale } from './lib/i18n';
+import { AccountLifecycle, PushControls, VersionCard, WhatsNewDialog } from './components/V50Commercial';
 import {
   buildDailySeries,
   buildSyntheticDemoSeed,
@@ -18,6 +19,7 @@ import {
   formatShortDate,
   formatTime,
   friendlySyncLabel,
+  setHelpersLocale,
   localDateKey,
   makeUuid,
   toLocalDateTimeInput,
@@ -124,6 +126,7 @@ export function App() {
     }
   });
   const [locale, setLocale] = useState<Locale>(() => detectLocale());
+  setHelpersLocale(locale); // idempotent: keeps shared display helpers in the UI language
   const t = useCallback((key: string) => translate(locale, key), [locale]);
   const [nav, setNav] = useState<NavTab>('today');
   const [demoMode, setDemoMode] = useState<boolean>(initialDemo);
@@ -243,6 +246,28 @@ export function App() {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), undoRecord ? 5500 : 3200);
   }, [activeNamespace]);
+
+  // V5.0: acknowledge a tapped push notification (distinct from delivery), then scrub the id from the URL
+  useEffect(() => {
+    if (typeof window === 'undefined' || !userId || !cloud.isConfigured()) return;
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const ack = (id: unknown) => {
+      if (typeof id === 'string' && uuidRe.test(id)) cloud.acknowledgeNotification(id).catch(() => {});
+    };
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('ack');
+    if (fromUrl) {
+      params.delete('ack');
+      const qs = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+      ack(fromUrl);
+    }
+    const onMsg = (e: MessageEvent) => {
+      if (e.data && e.data.type === 'NURTURE_PUSH_ACK') ack(e.data.deliveryId);
+    };
+    navigator.serviceWorker?.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
+  }, [userId, cloud]);
 
   // Prevent stale dialogs or Undo actions from crossing baby/account/family boundaries
   useEffect(() => {
@@ -938,11 +963,12 @@ export function App() {
       </aside>
 
       {/* Main Content */}
-      <main className="main-area">
+      <a className="skip-link" href="#main-content">{t('skip_to_content')}</a>
+      <main className="main-area" id="main-content" tabIndex={-1}>
         {demoMode && (
           <div className="demo-strip" role="status">
-            <span>DEMO · 100% dados sintéticos · Motor local real · Cloud simulada (sem rede)</span>
-            <button type="button" className="btn ghost" onClick={() => setDemoMode(false)}>Sair da demo</button>
+            <span>{t('demo_strip')}</span>
+            <button type="button" className="btn ghost" onClick={() => setDemoMode(false)}>{t('exit_demo')}</button>
           </div>
         )}
 
@@ -950,43 +976,43 @@ export function App() {
         {(babies.length === 0 && nav !== 'more') || showAddBaby ? (
           <section className="card" style={{ maxWidth: 520, margin: '24px auto' }}>
             <h1 className="page-title" style={{ marginBottom: 6 }}>
-              {babies.length === 0 ? 'Bem-vindo ao Nurture' : 'Adicionar bebé'}
+              {babies.length === 0 ? t('welcome_title') : t('add_baby_title')}
             </h1>
             <p className="muted" style={{ marginBottom: 16 }}>
-              Começa a registar imediatamente neste dispositivo, sem conta obrigatória. Não é um dispositivo médico — mantém sempre um alarme independente para as tomas.
+              {t('welcome_sub')}
             </p>
             <form onSubmit={handleCreateBaby}>
               <div className="field">
-                <label htmlFor="ob-name">Nome do bebé</label>
+                <label htmlFor="ob-name">{t('baby_name')}</label>
                 <input id="ob-name" type="text" value={newBabyName} onChange={(e) => setNewBabyName(e.target.value)} placeholder="Ex.: Inês" required />
               </div>
               <div className="field">
-                <label htmlFor="ob-birth">Data e hora de nascimento</label>
+                <label htmlFor="ob-birth">{t('birth_datetime')}</label>
                 <input id="ob-birth" type="datetime-local" value={newBabyBirth} onChange={(e) => setNewBabyBirth(e.target.value)} required />
               </div>
               <div className="row">
                 <div className="field" style={{ flex: 1 }}>
-                  <label htmlFor="ob-sex">Sexo (opcional, para curvas OMS)</label>
+                  <label htmlFor="ob-sex">{t('sex_opt')}</label>
                   <select id="ob-sex" value={newBabySex} onChange={(e) => setNewBabySex(e.target.value as 'X' | 'F' | 'M')}>
-                    <option value="X">Não indicado</option>
-                    <option value="F">Feminino</option>
-                    <option value="M">Masculino</option>
+                    <option value="X">{t('sex_unknown')}</option>
+                    <option value="F">{t('sex_f')}</option>
+                    <option value="M">{t('sex_m')}</option>
                   </select>
                 </div>
                 <div className="field" style={{ flex: 1 }}>
-                  <label htmlFor="ob-gest">Semanas gestação (opcional)</label>
+                  <label htmlFor="ob-gest">{t('gestation_opt')}</label>
                   <input id="ob-gest" type="number" min={24} max={43} value={newBabyGest} onChange={(e) => setNewBabyGest(e.target.value)} placeholder="Ex.: 39" />
                 </div>
               </div>
               <div className="row" style={{ marginTop: 8 }}>
-                <button type="submit" className="btn primary">Começar a registar</button>
+                <button type="submit" className="btn primary">{t('start_tracking')}</button>
                 {babies.length > 0 && (
-                  <button type="button" className="btn" onClick={() => setShowAddBaby(false)}>Cancelar</button>
+                  <button type="button" className="btn" onClick={() => setShowAddBaby(false)}>{t('cancel')}</button>
                 )}
                 {babies.length === 0 && !demoMode && (
                   <>
-                    <button type="button" className="btn" onClick={() => setNav('more')}>Já tenho conta / convite</button>
-                    <button type="button" className="btn" onClick={() => setDemoMode(true)}>Explorar com dados demo</button>
+                    <button type="button" className="btn" onClick={() => setNav('more')}>{t('have_account_invite')}</button>
+                    <button type="button" className="btn" onClick={() => setDemoMode(true)}>{t('explore_demo')}</button>
                   </>
                 )}
               </div>
@@ -1049,7 +1075,7 @@ export function App() {
                 {/* Hero: Latest feeding */}
                 <section className="card hero-card">
                   <div className="card-head" style={{ marginBottom: 0 }}>
-                    <span className="stat-label"><IconFeed size={16} /> Última toma</span>
+                    <span className="stat-label"><IconFeed size={16} /> {t('last_feed')}</span>
                     {lastFeed && <span className="muted">{formatTime(lastFeed.at)}</span>}
                   </div>
                   {lastFeed ? (
@@ -1061,45 +1087,45 @@ export function App() {
                       </div>
                     </>
                   ) : (
-                    <div className="muted">Ainda sem tomas registadas. Usa o botão abaixo para registar em segundos.</div>
+                    <div className="muted">{t('no_feeds_yet')}</div>
                   )}
                 </section>
 
                 {/* One-handed Quick Actions */}
                 <div className="quick-row">
                   <button type="button" className="quick-btn primary" onClick={() => openQuickLog('feed')}>
-                    <IconFeed size={22} /> Toma
+                    <IconFeed size={22} /> {t('feed')}
                   </button>
                   <button type="button" className="quick-btn" onClick={() => openQuickLog('diaper')}>
-                    <IconDiaper size={22} /> Fralda
+                    <IconDiaper size={22} /> {t('diaper')}
                   </button>
                   <button type="button" className="quick-btn" onClick={() => openQuickLog('sleep')}>
-                    <IconSleep size={22} /> {sleepTimers[activeBaby.id] ? 'Sono ativo' : 'Sono'}
+                    <IconSleep size={22} /> {sleepTimers[activeBaby.id] ? t('sleep_active') : t('sleep')}
                   </button>
                 </div>
 
                 {/* Today Summaries (never fabricates missing values) */}
                 <div className="stat-grid">
                   <div className="stat-tile">
-                    <div className="stat-label"><IconFeed size={14} /> Tomas hoje</div>
+                    <div className="stat-label"><IconFeed size={14} /> {t('feeds_today')}</div>
                     <div className="stat-value">{todayStats.feedCount}</div>
-                    <div className="stat-sub">{todayStats.hasMl ? `${todayStats.ml} ml` : 'Volume não registado'}</div>
+                    <div className="stat-sub">{todayStats.hasMl ? `${todayStats.ml} ml` : t('volume_not_recorded')}</div>
                   </div>
                   <div className="stat-tile">
-                    <div className="stat-label"><IconDiaper size={14} /> Fraldas</div>
+                    <div className="stat-label"><IconDiaper size={14} /> {t('diapers')}</div>
                     <div className="stat-value">{todayStats.diapers}</div>
-                    <div className="stat-sub">Hoje</div>
+                    <div className="stat-sub">{t('nav_today')}</div>
                   </div>
                   <div className="stat-tile">
-                    <div className="stat-label"><IconSleep size={14} /> Sono</div>
+                    <div className="stat-label"><IconSleep size={14} /> {t('sleep')}</div>
                     <div className="stat-value">{todayStats.sleepMin > 0 ? formatDuration(todayStats.sleepMin) : '—'}</div>
-                    <div className="stat-sub">Total hoje</div>
+                    <div className="stat-sub">{t('total_today')}</div>
                   </div>
                   <div className="stat-tile">
-                    <div className="stat-label"><IconGrowth size={14} /> Último peso</div>
+                    <div className="stat-label"><IconGrowth size={14} /> {t('last_weight')}</div>
                     <div className="stat-value">{latestGrowth?.weight_g ? `${(latestGrowth.weight_g / 1000).toFixed(2)} kg` : '—'}</div>
                     <div className="stat-sub">
-                      {whoPercentile !== null ? `OMS P${whoPercentile}` : latestGrowth ? formatShortDate(localDateKey(latestGrowth.at)) : 'Sem medição'}
+                      {whoPercentile !== null ? `OMS P${whoPercentile}` : latestGrowth ? formatShortDate(localDateKey(latestGrowth.at)) : t('no_measurement')}
                     </div>
                   </div>
                 </div>
@@ -1107,8 +1133,8 @@ export function App() {
                 {/* Recent Activity Timeline */}
                 <section className="card">
                   <div className="card-head">
-                    <h2 className="card-title">Atividade recente</h2>
-                    <button type="button" className="btn ghost" onClick={() => setNav('history')}>Ver tudo</button>
+                    <h2 className="card-title">{t('recent_activity')}</h2>
+                    <button type="button" className="btn ghost" onClick={() => setNav('history')}>{t('see_all')}</button>
                   </div>
                   {babyRecords.length === 0 ? (
                     <p className="muted">Sem registos ainda para {activeBaby.name}.</p>
@@ -1151,14 +1177,14 @@ export function App() {
               <>
                 <header className="page-head">
                   <div>
-                    <h1 className="page-title">Histórico</h1>
+                    <h1 className="page-title">{t('nav_history')}</h1>
                     <p className="page-sub">{activeBaby.name} · {filteredHistory.length} registo(s)</p>
                   </div>
                 </header>
 
                 <section className="card">
                   <div className="chip-group" style={{ marginBottom: 12 }}>
-                    {([['all', 'Todos'], ['feed', 'Tomas'], ['diaper', 'Fraldas'], ['sleep', 'Sono'], ['growth', 'Crescimento'], ['health', 'Saúde']] as const).map(([val, lbl]) => (
+                    {([['all', t('filter_all')], ['feed', t('filter_feeds')], ['diaper', t('diapers')], ['sleep', t('sleep')], ['growth', t('filter_growth')], ['health', t('filter_health')]] as const).map(([val, lbl]) => (
                       <button key={val} type="button" className={`chip ${historyFilter === val ? 'active' : ''}`} onClick={() => setHistoryFilter(val)}>
                         {lbl}
                       </button>
@@ -1166,7 +1192,7 @@ export function App() {
                   </div>
                   <div className="row">
                     <input type="date" aria-label="Filtrar por data" value={historyDate} onChange={(e) => setHistoryDate(e.target.value)} style={{ maxWidth: 200 }} />
-                    {historyDate && <button type="button" className="btn ghost" onClick={() => setHistoryDate('')}>Limpar data</button>}
+                    {historyDate && <button type="button" className="btn ghost" onClick={() => setHistoryDate('')}>{t('clear_date')}</button>}
                   </div>
                 </section>
 
@@ -1212,15 +1238,15 @@ export function App() {
               <>
                 <header className="page-head">
                   <div>
-                    <h1 className="page-title">Análise · 7 dias</h1>
+                    <h1 className="page-title">{t('analytics_title')}</h1>
                     <p className="page-sub">{activeBaby.name} · médias e tendências reais</p>
                   </div>
                 </header>
 
                 <section className="card">
                   <div className="card-head">
-                    <h2 className="card-title">Leite registado por dia (ml)</h2>
-                    <span className="muted">Últimos 7 dias</span>
+                    <h2 className="card-title">{t('milk_per_day')}</h2>
+                    <span className="muted">{t('last_7_days')}</span>
                   </div>
                   {(() => {
                     const maxMl = Math.max(1, ...dailySeries.map((d) => d.ml));
@@ -1240,7 +1266,7 @@ export function App() {
 
                 <section className="card">
                   <div className="card-head">
-                    <h2 className="card-title">Resumo diário (7 dias)</h2>
+                    <h2 className="card-title">{t('daily_summary')}</h2>
                   </div>
                   <ul className="timeline">
                     {dailySeries.slice().reverse().map((d) => (
@@ -1268,7 +1294,7 @@ export function App() {
                         {whoPercentile !== null ? ` · Percentil OMS P${whoPercentile}` : ''}
                       </p>
                       <p className="muted" style={{ margin: 0 }}>
-                        Estimativa educativa baseada nas tabelas OMS 2006 (apenas quando sexo e gestação de termo estão registados). Não constitui diagnóstico.
+                        {t('who_disclaimer')}
                       </p>
                     </>
                   ) : (
@@ -1283,8 +1309,8 @@ export function App() {
               <>
                 <header className="page-head">
                   <div>
-                    <h1 className="page-title">Mais</h1>
-                    <p className="page-sub">Perfis, família e preferências</p>
+                    <h1 className="page-title">{t('nav_more')}</h1>
+                    <p className="page-sub">{t('more_sub')}</p>
                   </div>
                 </header>
 
@@ -1354,16 +1380,16 @@ export function App() {
                         <input id="m-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
                       </div>
                       <div className="row">
-                        <button type="button" className="btn primary" onClick={() => handleCloudAuth('signup')}>Criar conta</button>
-                        <button type="button" className="btn" onClick={() => handleCloudAuth('signin')}>Entrar</button>
-                        <button type="button" className="btn ghost" onClick={() => handleCloudAuth('recover')}>Recuperar acesso</button>
+                        <button type="button" className="btn primary" onClick={() => handleCloudAuth('signup')}>{t('create_account')}</button>
+                        <button type="button" className="btn" onClick={() => handleCloudAuth('signin')}>{t('sign_in')}</button>
+                        <button type="button" className="btn ghost" onClick={() => handleCloudAuth('recover')}>{t('recover_access')}</button>
                       </div>
                     </>
                   ) : (
                     <>
                       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
                         <span className="muted">Sessão: <strong>{userEmail}</strong></span>
-                        <button type="button" className="btn" onClick={handleSignOut}>Terminar sessão</button>
+                        <button type="button" className="btn" onClick={handleSignOut}>{t('sign_out')}</button>
                       </div>
 
                       {families.length > 0 ? (
@@ -1432,7 +1458,7 @@ export function App() {
                       )}
 
                       <div className="field">
-                        <label htmlFor="m-inv">Convidar outro cuidador</label>
+                        <label htmlFor="m-inv">{t('invite_caregiver')}</label>
                         <div className="row">
                           <input id="m-inv" type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="cuidador@exemplo.com" style={{ flex: 1 }} />
                           <button
@@ -1559,7 +1585,7 @@ export function App() {
                       )}
 
                       <div className="field">
-                        <label htmlFor="m-acc">Aceitar convite recebido</label>
+                        <label htmlFor="m-acc">{t('accept_invite')}</label>
                         <div className="row">
                           <input id="m-acc" type="text" value={acceptCode} onChange={(e) => setAcceptCode(e.target.value)} placeholder="Cola o código" style={{ flex: 1 }} />
                           <button
@@ -1579,7 +1605,7 @@ export function App() {
                               }
                             }}
                           >
-                            Juntar-me
+                            {t('join_now')}
                           </button>
                         </div>
                       </div>
@@ -1590,7 +1616,7 @@ export function App() {
 
                 {/* Appearance, Language & Demo toggle */}
                 <section className="card">
-                  <h2 className="card-title" style={{ marginBottom: 10 }}>Aparência, {t('language_label')} &amp; Demo</h2>
+                  <h2 className="card-title" style={{ marginBottom: 10 }}>{t('appearance_title')}</h2>
                   <div className="row" style={{ marginBottom: 10 }}>
                     {(['pt-PT', 'en', 'es-ES'] as Locale[]).map((loc) => (
                       <button key={loc} type="button" className={`chip ${locale === loc ? 'active' : ''}`} onClick={() => setLocale(loc)}>
@@ -1601,10 +1627,10 @@ export function App() {
                   <div className="row">
                     <button type="button" className="btn" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
                       {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
-                      Alternar para {theme === 'light' ? 'Orbit Dark' : 'Nurture Light'}
+                      {t('switch_to')} {theme === 'light' ? 'Orbit Dark' : 'Nurture Light'}
                     </button>
                     <button type="button" className="btn" onClick={() => setDemoMode((v) => !v)}>
-                      {demoMode ? 'Desativar modo Demo' : 'Abrir modo Demo (sintético)'}
+                      {demoMode ? t('demo_off') : t('demo_on')}
                     </button>
                   </div>
                 </section>
@@ -1677,23 +1703,19 @@ export function App() {
                     return added;
                   }}
                   onClearLocalDeviceData={async () => {
-                    for (const r of records) {
-                      await syncEngine.mutateAndEnqueue({
-                        collection: r.collection,
-                        recordId: r.id,
-                        action: 'delete',
-                        deletedAt: new Date().toISOString(),
-                        idempotencyKey: `wipe-${activeNamespace}-${r.id}-${Date.now()}`,
-                      });
+                    // V5.0 fix: clear ONLY this device's cached copy of the active namespace.
+                    // Never enqueue sync deletes here — in a family namespace they would erase the
+                    // shared records for every caregiver on the next sync.
+                    if (autoSyncRef.current) {
+                      autoSyncRef.current.stop();
+                      autoSyncRef.current = null;
                     }
-                    for (const b of babies) {
-                      await syncEngine.mutateAndEnqueue({
-                        collection: 'babies',
-                        recordId: b.id,
-                        action: 'delete',
-                        deletedAt: new Date().toISOString(),
-                        idempotencyKey: `wipe-baby-${activeNamespace}-${b.id}-${Date.now()}`,
-                      });
+                    await syncEngine.purgeNamespaceCache();
+                    setRecords([]);
+                    setBabies([]);
+                    if (userId && selectedFamilyId) {
+                      // Signed into a family: stop here so the cloud copy is not downloaded again.
+                      await handleSignOut().catch(() => {});
                     }
                   }}
                   onDeleteCloudAccountData={async () => {
@@ -1702,11 +1724,52 @@ export function App() {
                   }}
                   onToast={(msg) => showToast(msg)}
                 />
+
+                {/* V5.0: notifications, account lifecycle, version & what's new */}
+                <div className="more-grid">
+                  <PushControls
+                    locale={locale}
+                    cloud={cloud}
+                    signedInFamily={Boolean(userId && selectedFamilyId && cloud.isConfigured() && !demoMode)}
+                    records={records}
+                    babies={babies}
+                    sleepTimers={sleepTimers}
+                    onToast={(msg) => showToast(msg)}
+                  />
+                  <VersionCard locale={locale} />
+                </div>
+                {userId && cloud.isConfigured() && !demoMode && (
+                  <AccountLifecycle
+                    locale={locale}
+                    cloud={cloud}
+                    persistence={persistence}
+                    userId={userId}
+                    userEmail={userEmail}
+                    babies={babies}
+                    records={records}
+                    onToast={(msg) => showToast(msg)}
+                    onDeleted={async () => {
+                      if (autoSyncRef.current) {
+                        autoSyncRef.current.stop();
+                        autoSyncRef.current = null;
+                      }
+                      await syncEngine.purgeNamespaceCache().catch(() => {});
+                      await cloud.signOut().catch(() => {});
+                      setUserId(null);
+                      setUserEmail('');
+                      setFamilies([]);
+                      setSelectedFamilyId(null);
+                      setRecords([]);
+                      setBabies([]);
+                    }}
+                  />
+                )}
               </>
             )}
           </>
         )}
       </main>
+      <WhatsNewDialog locale={locale} />
 
       {/* Mobile Bottom Navigation (5 primary areas) */}
       <nav className="bottom-nav" aria-label="Navegação inferior">
@@ -1751,7 +1814,7 @@ export function App() {
           <span>{toast.text}</span>
           {toast.undoRecord && (
             <button type="button" onClick={() => handleUndoDelete(toast.undoRecord!, toast.undoScopeGen, toast.undoNamespace)}>
-              Desfazer
+              {t('undo')}
             </button>
           )}
         </div>

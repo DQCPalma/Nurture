@@ -416,7 +416,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             </label>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input type="checkbox" style={{ width: 'auto' }} checked={notifPrefs.feedReminders} onChange={(e) => setNotifPrefs({ ...notifPrefs, feedReminders: e.target.checked })} />
-              Tomas
+              {t('filter_feeds')}
             </label>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input type="checkbox" style={{ width: 'auto' }} checked={notifPrefs.appointmentReminders} onChange={(e) => setNotifPrefs({ ...notifPrefs, appointmentReminders: e.target.checked })} />
@@ -424,7 +424,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             </label>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input type="checkbox" style={{ width: 'auto' }} checked={notifPrefs.sleepReminders} onChange={(e) => setNotifPrefs({ ...notifPrefs, sleepReminders: e.target.checked })} />
-              Sono
+              {t('sleep')}
             </label>
           </div>
           <div className="row">

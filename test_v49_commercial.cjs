@@ -113,7 +113,7 @@ async function run() {
   });
 
   await test('Commercial entitlements keep all core features free & strictly disable external AI', async () => {
-    assert.equal(Version.APP_VERSION, '4.9.0-rc.1');
+    assert.match(Version.APP_VERSION, /^(4\.9\.|5\.)/);
     const ent = Entitlements.createEntitlements({ edition: 'beta-free' });
     assert.equal(ent.paymentsEnabled, false);
     assert.equal(ent.externalAIEnabled, false);
