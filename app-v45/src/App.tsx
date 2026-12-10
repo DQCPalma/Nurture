@@ -5,6 +5,7 @@ import IncrementalSync from '@v44/sync/incrementalSync.js';
 import SupabaseCloud from '@v44/cloud/supabaseAdapter.js';
 import Platform from '@v44/platform/adapters.js';
 import type { BabyProfile, CareRecordItem, ConflictItem, FamilySummary, FeedMethod, NavTab, ThemeMode } from './types';
+import { detectLocale, saveLocale, translate, type Locale } from './lib/i18n';
 import {
   buildDailySeries,
   buildSyntheticDemoSeed,
@@ -121,6 +122,8 @@ export function App() {
       return 'light';
     }
   });
+  const [locale, setLocale] = useState<Locale>(() => detectLocale());
+  const t = useCallback((key: string) => translate(locale, key), [locale]);
   const [nav, setNav] = useState<NavTab>('today');
   const [demoMode, setDemoMode] = useState<boolean>(initialDemo);
 
@@ -157,7 +160,22 @@ export function App() {
   const [password, setPassword] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteCodeOut, setInviteCodeOut] = useState('');
-  const [acceptCode, setAcceptCode] = useState('');
+  const [acceptCode, setAcceptCode] = useState(() => {
+    try {
+      const fromUrl = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('invite') : null;
+      if (fromUrl) {
+        localStorage.setItem('nurture-pending-invite', fromUrl.trim());
+        return fromUrl.trim();
+      }
+      return localStorage.getItem('nurture-pending-invite') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [newFamilyName, setNewFamilyName] = useState('');
+  const [familyMembers, setFamilyMembers] = useState<any[]>([]);
+  const [deleteFamilyConfirm, setDeleteFamilyConfirm] = useState('');
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [cloudMessage, setCloudMessage] = useState('');
   const [authorizeTransfer, setAuthorizeTransfer] = useState(false);
   const [localOnlyCount, setLocalOnlyCount] = useState(0);
@@ -274,6 +292,24 @@ export function App() {
     try { localStorage.setItem('nurture-theme', theme); } catch {}
   }, [theme]);
 
+  useEffect(() => {
+    document.documentElement.setAttribute('lang', locale);
+    saveLocale(locale);
+  }, [locale]);
+
+  // Preserve ?invite= token in URL and route invited users straight to family join/sign-in
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const inv = new URLSearchParams(window.location.search).get('invite');
+    if (inv) {
+      setAcceptCode(inv.trim());
+      setNav('more');
+      if (window.history?.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    }
+  }, []);
+
   // 1. Restore session, handle auth redirects, and restore explicitly selected family
   useEffect(() => {
     if (demoMode) return;
@@ -307,6 +343,24 @@ export function App() {
 
       if (cloud.isConfigured()) {
         try {
+          // If a pending invite code survived email confirmation, auto-accept it once authenticated!
+          let pendingInv = '';
+          try { pendingInv = localStorage.getItem('nurture-pending-invite') || ''; } catch {}
+          if (pendingInv) {
+            try {
+              const joined = await cloud.acceptInvitation(pendingInv);
+              try { localStorage.removeItem('nurture-pending-invite'); } catch {}
+              if (!cancelled) {
+                setAcceptCode('');
+                setSelectedFamilyId(joined.family_id);
+                await cloud.setSelectedFamily(joined.family_id, uid);
+                setCloudMessage('Convite aceite automaticamente! A sincronizar registos…');
+              }
+            } catch {
+              // Keep code visible in #m-acc so user can retry or inspect error
+            }
+          }
+
           const list = await cloud.listMyFamilies();
           if (cancelled) return;
           setFamilies(list);
@@ -316,6 +370,9 @@ export function App() {
           } else if (list.length === 1) {
             setSelectedFamilyId(list[0].family_id);
             await cloud.setSelectedFamily(list[0].family_id, uid);
+          } else if (list.length === 0) {
+            // Never auto-create an empty family; route user to explicit Create vs Join choice
+            setNav('more');
           }
         } catch {
           const savedFam = await cloud.getSelectedFamily(uid);
@@ -403,10 +460,16 @@ export function App() {
       intervalMs: 30000,
       syncImmediately: true,
       onSync: () => {
-        if (scopeGenRef.current === gen) syncUiFromEngine();
+        if (scopeGenRef.current === gen) {
+          setSessionExpired(false);
+          syncUiFromEngine();
+        }
       },
-      onError: () => {
-        if (scopeGenRef.current === gen) setSyncSnap(syncEngine.getSnapshot());
+      onError: (err: any) => {
+        if (scopeGenRef.current === gen) {
+          if (err && err.status === 401) setSessionExpired(true);
+          setSyncSnap(syncEngine.getSnapshot());
+        }
       },
     });
     autoSyncRef.current = handle;
@@ -662,21 +725,38 @@ export function App() {
       const uid = cloud.getUserId(sess);
       setUserId(uid);
       setUserEmail(sess?.user?.email || email);
+      setSessionExpired(false);
+
+      // If an invite link/code is waiting, accept it directly without creating an empty family
+      const pendingInv = acceptCode.trim();
+      if (pendingInv) {
+        try {
+          const joined = await cloud.acceptInvitation(pendingInv);
+          try { localStorage.removeItem('nurture-pending-invite'); } catch {}
+          setAcceptCode('');
+          const listAfter = await cloud.listMyFamilies();
+          setFamilies(listAfter);
+          setSelectedFamilyId(joined.family_id);
+          await cloud.setSelectedFamily(joined.family_id, uid);
+          setCloudMessage('Sessão iniciada e convite familiar aceite! A sincronizar…');
+          return;
+        } catch {
+          // Continue to list existing families; user can retry invite code manually
+        }
+      }
+
       const list = await cloud.listMyFamilies();
+      setFamilies(list);
       if (list.length > 0) {
-        setFamilies(list);
         const savedFam = await cloud.getSelectedFamily(uid);
         const chosen = savedFam && list.some((f: FamilySummary) => f.family_id === savedFam) ? savedFam : list[0].family_id;
         setSelectedFamilyId(chosen);
         await cloud.setSelectedFamily(chosen, uid);
+        setCloudMessage('Sessão iniciada. Os registos locais anteriores só são enviados se autorizares.');
       } else {
-        const created = await cloud.createFamily(activeBaby ? `Família ${activeBaby.name}` : 'A nossa família');
-        const fid = created.family.id;
-        setFamilies([{ family_id: fid, role: 'owner', families: created.family }]);
-        setSelectedFamilyId(fid);
-        await cloud.setSelectedFamily(fid, uid);
+        setSelectedFamilyId(null);
+        setCloudMessage('Sessão iniciada! Escolhe "Criar nova família" ou "Juntar-me com convite".');
       }
-      setCloudMessage('Sessão iniciada. Os registos locais anteriores só são enviados se autorizares.');
     } catch (err) {
       setCloudMessage(err instanceof Error ? err.message : 'Não foi possível iniciar sessão.');
     }
@@ -749,19 +829,19 @@ export function App() {
           <span className="brand-name">Nurture</span>
         </div>
         <button type="button" className={`nav-item ${nav === 'today' ? 'active' : ''}`} onClick={() => setNav('today')}>
-          <IconToday /> Hoje
+          <IconToday /> {t('nav_today')}
         </button>
         <button type="button" className={`nav-item ${nav === 'history' ? 'active' : ''}`} onClick={() => setNav('history')}>
-          <IconHistory /> Histórico
+          <IconHistory /> {t('nav_history')}
         </button>
         <button type="button" className="nav-item primary-cta" onClick={() => openQuickLog('feed')}>
-          <IconPlus /> Registo rápido
+          <IconPlus /> {t('nav_quick')}
         </button>
         <button type="button" className={`nav-item ${nav === 'analytics' ? 'active' : ''}`} onClick={() => setNav('analytics')}>
-          <IconAnalytics /> Análise
+          <IconAnalytics /> {t('nav_analytics')}
         </button>
         <button type="button" className={`nav-item ${nav === 'more' ? 'active' : ''}`} onClick={() => setNav('more')}>
-          <IconMore /> Mais
+          <IconMore /> {t('nav_more')}
         </button>
         <div style={{ marginTop: 'auto', paddingTop: 12, borderTop: '1px solid var(--border)' }}>
           <button type="button" className="nav-item" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
@@ -1143,12 +1223,19 @@ export function App() {
                   </ul>
                 </section>
 
-                {/* Family Sharing (Zero Setup — no technical jargon) */}
+                {/* Family Sharing (Zero Setup — Explicit Create vs Join, Invite Links & Member Management) */}
                 <section className="card">
                   <div className="card-head">
-                    <h2 className="card-title">Partilha com a família</h2>
+                    <h2 className="card-title">{t('family_sharing')}</h2>
                     <span className={syncPillClass}>{syncLabel}</span>
                   </div>
+
+                  {sessionExpired && (
+                    <p className="error-text" role="alert">{t('session_expired')}</p>
+                  )}
+                  {!userId && acceptCode && (
+                    <p className="pill ok" style={{ marginBottom: 10 }}>{t('pending_invite_banner')}</p>
+                  )}
 
                   {needsRecoveryPassword && (
                     <form
@@ -1193,7 +1280,7 @@ export function App() {
                         <button type="button" className="btn" onClick={handleSignOut}>Terminar sessão</button>
                       </div>
 
-                      {families.length > 0 && (
+                      {families.length > 0 ? (
                         <div className="field">
                           <label htmlFor="m-fam">Família ativa</label>
                           <select
@@ -1210,6 +1297,39 @@ export function App() {
                               </option>
                             ))}
                           </select>
+                        </div>
+                      ) : (
+                        <div className="field" style={{ padding: 12, borderRadius: 12, background: 'var(--surface-2)' }}>
+                          <label htmlFor="m-newfam">{t('create_family_path')}</label>
+                          <div className="row">
+                            <input
+                              id="m-newfam"
+                              type="text"
+                              value={newFamilyName}
+                              onChange={(e) => setNewFamilyName(e.target.value)}
+                              placeholder={activeBaby ? `Família ${activeBaby.name}` : 'A nossa família'}
+                              style={{ flex: 1 }}
+                            />
+                            <button
+                              type="button"
+                              className="btn primary"
+                              onClick={async () => {
+                                try {
+                                  const created = await cloud.createFamily(newFamilyName.trim() || (activeBaby ? `Família ${activeBaby.name}` : 'A nossa família'));
+                                  const fid = created.family.id;
+                                  setFamilies([{ family_id: fid, role: 'owner', families: created.family }]);
+                                  setSelectedFamilyId(fid);
+                                  await cloud.setSelectedFamily(fid, userId);
+                                  setNewFamilyName('');
+                                  setCloudMessage('Família criada! Agora podes convidar outro cuidador.');
+                                } catch (err) {
+                                  setCloudMessage(err instanceof Error ? err.message : 'Não foi possível criar a família.');
+                                }
+                              }}
+                            >
+                              {t('create_family_path')}
+                            </button>
+                          </div>
                         </div>
                       )}
 
@@ -1246,8 +1366,110 @@ export function App() {
                             Gerar convite
                           </button>
                         </div>
-                        {inviteCodeOut && <p className="muted">Código de convite: <code>{inviteCodeOut}</code></p>}
+                        {inviteCodeOut && (
+                          <div style={{ marginTop: 6 }}>
+                            <p className="muted" style={{ margin: '0 0 6px' }}>Código: <code>{inviteCodeOut}</code></p>
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => {
+                                const link = `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(inviteCodeOut)}`;
+                                navigator.clipboard?.writeText(link).then(() => showToast('Link de convite copiado.')).catch(() => {});
+                              }}
+                            >
+                              {t('copy_invite_link')}
+                            </button>
+                          </div>
+                        )}
                       </div>
+
+                      {selectedFamilyId && (
+                        <div className="field">
+                          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                            <label style={{ margin: 0 }}>{t('members_title')}</label>
+                            <button
+                              type="button"
+                              className="btn ghost"
+                              onClick={async () => {
+                                try {
+                                  const m = await cloud.listMembers(selectedFamilyId);
+                                  setFamilyMembers(Array.isArray(m) ? m : []);
+                                } catch {}
+                              }}
+                            >
+                              Atualizar membros
+                            </button>
+                          </div>
+                          {familyMembers.length > 0 && (
+                            <ul className="timeline" style={{ marginBottom: 8 }}>
+                              {familyMembers.map((m) => (
+                                <li key={m.id || m.user_id} className="timeline-item">
+                                  <span className="muted">{m.user_id.slice(0, 8)}… · <strong>{m.role}</strong> ({m.status})</span>
+                                  {m.user_id !== userId && m.status === 'active' && (
+                                    <div className="row">
+                                      <button
+                                        type="button"
+                                        className="btn ghost"
+                                        onClick={async () => {
+                                          try {
+                                            await cloud.transferFamilyOwnership(selectedFamilyId, m.user_id);
+                                            setCloudMessage('Propriedade transferida.');
+                                          } catch (err) {
+                                            setCloudMessage(err instanceof Error ? err.message : 'Erro ao transferir.');
+                                          }
+                                        }}
+                                      >
+                                        {t('transfer_ownership')}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn ghost"
+                                        onClick={async () => {
+                                          try {
+                                            await cloud.revokeMembership(selectedFamilyId, m.user_id);
+                                            setCloudMessage('Acesso revogado.');
+                                          } catch (err) {
+                                            setCloudMessage(err instanceof Error ? err.message : 'Erro ao revogar.');
+                                          }
+                                        }}
+                                      >
+                                        {t('revoke_member')}
+                                      </button>
+                                    </div>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <div className="row">
+                            <input
+                              type="text"
+                              value={deleteFamilyConfirm}
+                              onChange={(e) => setDeleteFamilyConfirm(e.target.value)}
+                              placeholder="Escreve o nome exato da família para eliminar"
+                              style={{ flex: 1 }}
+                            />
+                            <button
+                              type="button"
+                              className="btn danger"
+                              disabled={!deleteFamilyConfirm.trim()}
+                              onClick={async () => {
+                                try {
+                                  await cloud.deleteFamily(selectedFamilyId, deleteFamilyConfirm.trim());
+                                  setSelectedFamilyId(null);
+                                  setFamilies((prev) => prev.filter((f) => f.family_id !== selectedFamilyId));
+                                  setDeleteFamilyConfirm('');
+                                  setCloudMessage('Família eliminada permanentemente.');
+                                } catch (err) {
+                                  setCloudMessage(err instanceof Error ? err.message : 'Nome incorreto ou sem permissão.');
+                                }
+                              }}
+                            >
+                              {t('delete_family')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       <div className="field">
                         <label htmlFor="m-acc">Aceitar convite recebido</label>
@@ -1279,9 +1501,16 @@ export function App() {
                   {cloudMessage && <p className="muted" style={{ marginTop: 10 }}>{cloudMessage}</p>}
                 </section>
 
-                {/* Appearance & Demo toggle */}
+                {/* Appearance, Language & Demo toggle */}
                 <section className="card">
-                  <h2 className="card-title" style={{ marginBottom: 10 }}>Aparência &amp; Demonstração</h2>
+                  <h2 className="card-title" style={{ marginBottom: 10 }}>Aparência, {t('language_label')} &amp; Demo</h2>
+                  <div className="row" style={{ marginBottom: 10 }}>
+                    {(['pt-PT', 'en', 'es-ES'] as Locale[]).map((loc) => (
+                      <button key={loc} type="button" className={`chip ${locale === loc ? 'active' : ''}`} onClick={() => setLocale(loc)}>
+                        {loc === 'pt-PT' ? 'Português (PT)' : loc === 'en' ? 'English' : 'Español (ES)'}
+                      </button>
+                    ))}
+                  </div>
                   <div className="row">
                     <button type="button" className="btn" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
                       {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
@@ -1387,19 +1616,19 @@ export function App() {
       {/* Mobile Bottom Navigation (5 primary areas) */}
       <nav className="bottom-nav" aria-label="Navegação inferior">
         <button type="button" className={`tab-btn ${nav === 'today' ? 'active' : ''}`} onClick={() => setNav('today')}>
-          <IconToday size={20} /> Hoje
+          <IconToday size={20} /> {t('nav_today')}
         </button>
         <button type="button" className={`tab-btn ${nav === 'history' ? 'active' : ''}`} onClick={() => setNav('history')}>
-          <IconHistory size={20} /> Histórico
+          <IconHistory size={20} /> {t('nav_history')}
         </button>
-        <button type="button" className="fab-btn" aria-label="Registo rápido" onClick={() => openQuickLog('feed')}>
+        <button type="button" className="fab-btn" aria-label={t('nav_quick')} onClick={() => openQuickLog('feed')}>
           <IconPlus size={24} />
         </button>
         <button type="button" className={`tab-btn ${nav === 'analytics' ? 'active' : ''}`} onClick={() => setNav('analytics')}>
-          <IconAnalytics size={20} /> Análise
+          <IconAnalytics size={20} /> {t('nav_analytics')}
         </button>
         <button type="button" className={`tab-btn ${nav === 'more' ? 'active' : ''}`} onClick={() => setNav('more')}>
-          <IconMore size={20} /> Mais
+          <IconMore size={20} /> {t('nav_more')}
         </button>
       </nav>
 

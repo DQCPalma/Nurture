@@ -151,6 +151,41 @@
     }
   }
 
+  /**
+   * Detailed DST-aware local-to-UTC inspection:
+   * - Detects nonexistent local times (spring-forward gap, e.g., 2026-03-29T01:30 in Europe/Lisbon).
+   * - Detects ambiguous local times (fall-back fold, e.g., 2026-10-25T01:30 in Europe/Lisbon).
+   */
+  function inspectLocalWithTimezone(rawLocal, tz) {
+    const iso = convertLocalWithTimezone(rawLocal, tz);
+    if (!iso) return { iso: null, dstNonexistent: false, dstAmbiguous: false };
+    const text = String(rawLocal).trim();
+    const zone = String(tz).trim();
+    const m = text.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/);
+    if (!m || zone === 'Z' || zone.toUpperCase() === 'UTC' || /^[+-]\d{2}:?\d{2}$/.test(zone)) {
+      return { iso, dstNonexistent: false, dstAmbiguous: false };
+    }
+    const [, y, mo, da, hh, mi, ss = '00'] = m;
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hourCycle: 'h23',
+    });
+    const render = (ms) => {
+      const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+      return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
+    };
+    const targetWall = `${y}-${mo}-${da}T${hh}:${mi}:${ss}`;
+    const baseMs = new Date(iso).getTime();
+    const rendered = render(baseMs);
+    const dstNonexistent = rendered !== targetWall;
+    // Check 1 hour earlier and 1 hour later for DST fall-back fold (two UTC instants mapping to same wall time)
+    const dstAmbiguous =
+      !dstNonexistent && (render(baseMs - 3600000) === targetWall || render(baseMs + 3600000) === targetWall);
+    return { iso, dstNonexistent, dstAmbiguous };
+  }
+
   function buildIdempotencyKey(collection, recordId, revisionTag) {
     return ['v44', collection, String(recordId || 'unknown'), String(revisionTag || '1')].join(':');
   }
@@ -217,6 +252,7 @@
     normalizeBabyName,
     analyzeTimestamp,
     convertLocalWithTimezone,
+    inspectLocalWithTimezone,
     buildIdempotencyKey,
     createSyncOp,
     validateCareRecordInput,

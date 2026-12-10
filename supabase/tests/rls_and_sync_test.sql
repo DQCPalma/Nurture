@@ -295,6 +295,39 @@ BEGIN
     RAISE EXCEPTION 'TEST 15b FAILED: unverified allowlisted user created a cloud family';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
+
+  -- TEST 16: Ownership transfer allows previous owner to safely leave/remove access; family deletion requires exact name
+  PERFORM set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}', true);
+  -- Re-invite Caregiver A for transfer test
+  PERFORM public.nurture_create_invitation(v_fam_a_id, 'caregiver-a@example.test', 'caregiver', encode(digest('invite-transfer-a', 'sha256'), 'hex'), 24);
+  PERFORM set_config('request.jwt.claims', '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}', true);
+  PERFORM public.nurture_accept_invitation(encode(digest('invite-transfer-a', 'sha256'), 'hex'));
+
+  PERFORM set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}', true);
+  PERFORM public.nurture_transfer_family_ownership(v_fam_a_id, '22222222-2222-4222-8222-222222222222');
+  -- Previous owner is now admin, so removing cloud access succeeds without orphaning family
+  PERFORM public.nurture_remove_my_cloud_access();
+
+  -- New owner (Caregiver A) deletes family: wrong confirmation fails, exact name succeeds
+  PERFORM set_config('request.jwt.claims', '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}', true);
+  BEGIN
+    PERFORM public.nurture_delete_family(v_fam_a_id, 'Wrong Name');
+    RAISE EXCEPTION 'TEST 16a FAILED: family deleted with wrong confirmation name';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  PERFORM public.nurture_delete_family(v_fam_a_id, 'Synthetic Family A');
+
+  -- TEST 17: Privacy & notification preferences enforce strict self-only RLS
+  INSERT INTO public.user_privacy_settings (user_id, consent_version, accepted_terms_at, retention_days)
+  VALUES ('22222222-2222-4222-8222-222222222222', 'v4.9-draft-1', now(), 365);
+  INSERT INTO public.notification_preferences (user_id, device_id, enabled, quiet_start_hour, quiet_end_hour)
+  VALUES ('22222222-2222-4222-8222-222222222222', 'dev-1', true, 22, 7);
+
+  PERFORM set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated"}', true);
+  SELECT COUNT(*) INTO v_cnt FROM public.user_privacy_settings WHERE user_id = '22222222-2222-4222-8222-222222222222';
+  IF v_cnt <> 0 THEN
+    RAISE EXCEPTION 'TEST 17 FAILED: Owner B saw Caregiver A privacy settings';
+  END IF;
 END $$;
 
 ROLLBACK;

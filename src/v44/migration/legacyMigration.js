@@ -264,6 +264,18 @@
     const timerKeys = Object.keys(rawTimers);
     planned.sleepTimers = rawTimers;
 
+    const perBaby = {};
+    for (const b of planned.babies) {
+      perBaby[b.legacyId] = { name: b.name, entries: 0, measures: 0, appointments: 0, observations: 0 };
+    }
+    for (const col of ['entries', 'measures', 'appointments', 'observations']) {
+      for (const r of planned[col]) {
+        const bid = r.babyLegacyId || '_orphan';
+        if (!perBaby[bid]) perBaby[bid] = { name: '(orphan)', entries: 0, measures: 0, appointments: 0, observations: 0 };
+        perBaby[bid][col]++;
+      }
+    }
+
     const counts = {
       babies: planned.babies.length,
       entries: planned.entries.length,
@@ -272,6 +284,7 @@
       appointments: planned.appointments.length,
       observations: planned.observations.length,
       sleepTimers: timerKeys.length,
+      perBaby,
       totalRecords:
         planned.entries.length +
         planned.measures.length +
@@ -464,11 +477,78 @@
     };
   }
 
+  /**
+   * Resumable, idempotent import runner with post-import reconciliation report.
+   * Tracks completed idempotencyKeys in `checkpointStore` so interrupted imports resume cleanly without duplicates.
+   */
+  async function runResumableLegacyImport(preview, options) {
+    const opts = options || {};
+    if (!preview || !preview.canMigrate || !preview.plan) {
+      throw new Error('Cannot run import: preview is invalid or has unresolved blocking warnings.');
+    }
+    if (opts.authorized !== true) {
+      throw new Error('Explicit user authorization (authorized: true) is required before importing.');
+    }
+    if (typeof opts.applyItem !== 'function') {
+      throw new Error('An applyItem(collection, item) callback is required.');
+    }
+
+    const checkpoint = new Set(Array.isArray(opts.completedKeys) ? opts.completedKeys : []);
+    const batchId = opts.batchId || `import-${Date.now()}`;
+    const items = [
+      ...preview.plan.babies.map((item) => ({ collection: 'babies', item })),
+      ...preview.plan.entries.map((item) => ({ collection: 'entries', item })),
+      ...preview.plan.measures.map((item) => ({ collection: 'measures', item })),
+      ...preview.plan.appointments.map((item) => ({ collection: 'appointments', item })),
+      ...preview.plan.observations.map((item) => ({ collection: 'observations', item })),
+    ];
+
+    let importedCount = 0;
+    let skippedResumedCount = 0;
+    const failed = [];
+    const appliedKeys = [];
+
+    for (const { collection, item } of items) {
+      const key = item.idempotencyKey;
+      if (checkpoint.has(key)) {
+        skippedResumedCount++;
+        continue;
+      }
+      try {
+        await opts.applyItem(collection, Domain.deepClone(item), { batchId });
+        checkpoint.add(key);
+        appliedKeys.push(key);
+        importedCount++;
+        if (typeof opts.onCheckpoint === 'function') {
+          await opts.onCheckpoint([...checkpoint]);
+        }
+      } catch (err) {
+        failed.push({ collection, legacyId: item.legacyId, idempotencyKey: key, error: err?.message || String(err) });
+      }
+    }
+
+    const expectedTotal = items.length;
+    const reconciled = failed.length === 0 && importedCount + skippedResumedCount === expectedTotal;
+
+    return {
+      batchId,
+      expectedTotal,
+      importedCount,
+      skippedResumedCount,
+      failedCount: failed.length,
+      failed,
+      completedKeys: [...checkpoint],
+      appliedKeys,
+      reconciled,
+    };
+  }
+
   const api = {
     isEncryptedEnvelope,
     loadLegacyBackup,
     previewLegacyMigration,
     executeAuthorizedMigration,
+    runResumableLegacyImport,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

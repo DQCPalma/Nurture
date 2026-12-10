@@ -295,9 +295,39 @@
     }
 
     async function deleteMyCloudAccountData() {
-      const res = await rpc('nurture_delete_my_account_data', {});
+      const res = await rpc('nurture_remove_my_cloud_access', {});
       await signOut();
       return res;
+    }
+
+    async function transferFamilyOwnership(familyId, newOwnerUserId) {
+      return rpc('nurture_transfer_family_ownership', {
+        p_family_id: familyId,
+        p_new_owner_id: newOwnerUserId,
+      });
+    }
+
+    async function deleteFamily(familyId, confirmName) {
+      return rpc('nurture_delete_family', {
+        p_family_id: familyId,
+        p_confirm_name: confirmName,
+      });
+    }
+
+    async function savePrivacySettings({ consentVersion, retentionDays, allowAiConsent }) {
+      const uid = getUserId();
+      if (!uid) throw new Error('Authentication required');
+      return request('/rest/v1/user_privacy_settings', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: {
+          user_id: uid,
+          consent_version: consentVersion || 'v4.9-draft-1',
+          accepted_terms_at: new Date().toISOString(),
+          retention_days: retentionDays ?? null,
+          allow_ai_consent: Boolean(allowAiConsent),
+        },
+      });
     }
 
     // --- Incremental Sync Transports ---
@@ -438,6 +468,9 @@
       acceptInvitation,
       revokeMembership,
       deleteMyCloudAccountData,
+      transferFamilyOwnership,
+      deleteFamily,
+      savePrivacySettings,
       createSyncTransports,
       attachAutoSync,
       authorizeLocalTransferToFamily,

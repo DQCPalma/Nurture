@@ -38,6 +38,7 @@ jobs:
           node test_v46_ux_integrity.cjs
           node test_v47_universal.cjs
           node test_v48_beta.cjs
+          node test_v49_commercial.cjs
 
   v45-postgres-rls:
     runs-on: ubuntu-latest
@@ -70,6 +71,7 @@ jobs:
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100003_v48_private_beta_gate.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100004_v481_fail_closed_beta_security.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100005_v481_authenticated_select_grants.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100006_v49_commercial_readiness.sql
           psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/tests/rls_and_sync_test.sql
 
   v45-shell-build:

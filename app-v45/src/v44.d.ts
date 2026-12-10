@@ -28,6 +28,14 @@ declare module '@v44/platform/adapters.js' {
   const Platform: any;
   export default Platform;
 }
+declare module '@v44/notifications/reminderEngine.js' {
+  const Reminders: any;
+  export default Reminders;
+}
+declare module '@v44/entitlements/boundaries.js' {
+  const Entitlements: any;
+  export default Entitlements;
+}
 declare module '@www/intelligence.js' {
   const Intelligence: any;
   export default Intelligence;
