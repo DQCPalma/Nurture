@@ -13,4 +13,10 @@ for(const f of fs.readdirSync(out).filter(f=>/\.(js|html)$/.test(f))){const fp=p
 // Clean app (no demo data, service worker on) for installing on phones: /app/
 const app=path.join(out,'app');fs.cpSync(path.join(root,'www'),app,{recursive:true});
 fs.cpSync(path.join(__dirname,'privacy'),path.join(out,'privacy'),{recursive:true});
-console.log('Demo built in demo/dist (+ clean app in demo/dist/app)');
+// V4.4 Foundation interactive demo (100% synthetic, no network): /v44/
+const v44Out=path.join(out,'v44');
+fs.mkdirSync(v44Out,{recursive:true});
+fs.copyFileSync(path.join(__dirname,'v44-foundation.html'),path.join(v44Out,'index.html'));
+fs.copyFileSync(path.join(root,'www','vault42.js'),path.join(v44Out,'vault42.js'));
+fs.cpSync(path.join(root,'src','v44'),path.join(v44Out,'v44'),{recursive:true});
+console.log('Demo built in demo/dist (+ clean app in demo/dist/app + V4.4 demo in demo/dist/v44)');

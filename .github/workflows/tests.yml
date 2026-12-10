@@ -32,3 +32,49 @@ jobs:
           node test_docimport.cjs
           node test_updates.cjs
           node test_report.cjs
+          node test_v44_migration.cjs
+          node test_v45_sync.cjs
+          node test_v451_integration.cjs
+
+  v45-postgres-rls:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: testpassword
+          POSTGRES_DB: nurture_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Execute V4.4/V4.5 migrations and real PostgreSQL RLS + sync tests
+        env:
+          PGPASSWORD: testpassword
+        run: |
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/tests/ci_bootstrap_auth.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090001_v44_foundation_schema.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090002_v44_rls_policies.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612090003_v44_incremental_sync.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100001_v45_sync_security_hardening.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612100002_v451_enforce_rpc_only_writes.sql
+          psql -h localhost -U postgres -d nurture_test -v ON_ERROR_STOP=1 -f supabase/tests/rls_and_sync_test.sql
+
+  v45-shell-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Type-check and build V4.5 React/TS/Vite shell
+        working-directory: app-v45
+        run: |
+          npm install
+          npm run build
