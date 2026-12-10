@@ -251,7 +251,18 @@
     }
 
     async function listMyFamilies() {
-      return request('/rest/v1/family_memberships?select=family_id,role,status,families(id,name)&status=eq.active');
+      const uid = getUserId();
+      const filter = uid ? `&user_id=eq.${encodeURIComponent(uid)}` : '';
+      const rows = await request(`/rest/v1/family_memberships?select=family_id,role,status,families(id,name)&status=eq.active${filter}`);
+      if (!Array.isArray(rows)) return [];
+      const seen = new Set();
+      const deduped = [];
+      for (const row of rows) {
+        if (!row?.family_id || seen.has(row.family_id)) continue;
+        seen.add(row.family_id);
+        deduped.push(row);
+      }
+      return deduped;
     }
 
     async function listMembers(familyId) {

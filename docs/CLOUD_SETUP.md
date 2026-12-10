@@ -10,6 +10,7 @@ Nurture V4.5 runs **100% locally without an account** when no cloud variables ar
    - `supabase/migrations/202612090002_v44_rls_policies.sql`
    - `supabase/migrations/202612090003_v44_incremental_sync.sql`
    - `supabase/migrations/202612100001_v45_sync_security_hardening.sql`
+   - `supabase/migrations/202612100002_v451_enforce_rpc_only_writes.sql`
 3. In **Authentication → URL Configuration**, add your Cloudflare Pages URL as Site URL and Redirect URL.
 4. Keep **Confirm email** enabled (required by `nurture_accept_invitation`).
 5. Copy **Project URL** and **anon (publishable) key** only. **Never expose `service_role` to the client.**

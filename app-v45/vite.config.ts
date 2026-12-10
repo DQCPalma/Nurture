@@ -3,10 +3,12 @@ import react from '@vitejs/plugin-react';
 import path from 'node:path';
 
 export default defineConfig({
+  base: './',
   plugins: [react()],
   resolve: {
     alias: {
       '@v44': path.resolve(__dirname, '../src/v44'),
+      '@www': path.resolve(__dirname, '../www'),
     },
   },
   server: {
@@ -16,7 +18,7 @@ export default defineConfig({
   },
   build: {
     commonjsOptions: {
-      include: [/src[\\/]v44/, /node_modules/],
+      include: [/src[\\/]v44/, /www[\\/]intelligence\.js/, /node_modules/],
     },
   },
 });

@@ -117,6 +117,46 @@
     };
   }
 
+  /**
+   * Validates numeric quantities, timestamps, and baby ownership before local/cloud mutation.
+   * Returns { valid: boolean, errors: string[] }.
+   */
+  function validateCareRecordInput(input, ownedBabyIds) {
+    const errors = [];
+    const rec = input || {};
+    const checkNum = (val, label, min, max) => {
+      if (val === null || val === undefined || val === '') return;
+      const n = Number(val);
+      if (!Number.isFinite(n) || n < min || n > max) {
+        errors.push(`${label} deve estar entre ${min} e ${max}.`);
+      }
+    };
+
+    if (ownedBabyIds && Array.isArray(ownedBabyIds)) {
+      if (!rec.baby_id || !ownedBabyIds.includes(rec.baby_id)) {
+        errors.push('O registo tem de pertencer a um perfil de bebé válido desta família.');
+      }
+    }
+
+    const tsRaw = rec.recorded_at || rec.recorded_at_raw || rec.measured_at || rec.measured_at_raw || rec.scheduled_at || rec.observed_at;
+    if (tsRaw !== undefined) {
+      const parsed = new Date(String(tsRaw));
+      if (!tsRaw || Number.isNaN(parsed.getTime())) {
+        errors.push('Data/hora inválida.');
+      }
+    }
+
+    const p = rec.payload && typeof rec.payload === 'object' ? rec.payload : rec;
+    checkNum(p.ml, 'Quantidade (ml)', 1, 1500);
+    checkNum(p.minutes, 'Duração (min)', 1, 1440);
+    checkNum(p.temperature, 'Temperatura (°C)', 33, 43);
+    checkNum(rec.weight_g ?? p.weight_g ?? p.weight, 'Peso (g)', 300, 30000);
+    checkNum(rec.length_cm ?? p.length_cm ?? p.length, 'Comprimento (cm)', 25, 150);
+    checkNum(rec.head_cm ?? p.head_cm ?? p.head, 'Perímetro cefálico (cm)', 20, 70);
+
+    return { valid: errors.length === 0, errors };
+  }
+
   const api = {
     LEGACY_STORAGE_KEY,
     LEGACY_FAMILY_KEY,
@@ -128,6 +168,7 @@
     analyzeTimestamp,
     buildIdempotencyKey,
     createSyncOp,
+    validateCareRecordInput,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

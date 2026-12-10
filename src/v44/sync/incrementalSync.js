@@ -144,6 +144,58 @@
     }
 
     /**
+     * Atomic durable local record update + outbox enqueue in a SINGLE persistence transaction.
+     * Ensures local UI state and outbox never drift, and rolls back both on storage failure.
+     * Supports both upsert and soft-delete tombstones (action: 'delete').
+     */
+    async function mutateAndEnqueue(opInput) {
+      const key = recordKey(opInput.collection, opInput.recordId);
+      const prevRecord = records.has(key) ? Domain.deepClone(records.get(key)) : undefined;
+      const expectedRevision =
+        opInput.expectedRevision !== undefined
+          ? Number(opInput.expectedRevision)
+          : prevRecord
+            ? Number(prevRecord.revision || 0)
+            : 0;
+
+      const op = {
+        ...Domain.createSyncOp(opInput),
+        expectedRevision,
+      };
+
+      if (seenIdempotencyKeys.has(op.idempotencyKey)) {
+        return { enqueued: false, duplicate: true, op };
+      }
+
+      const nextRecord = {
+        collection: op.collection,
+        recordId: op.recordId,
+        revision: prevRecord ? Number(prevRecord.revision || 0) : 0,
+        deletedAt: op.action === 'delete' ? op.deletedAt : null,
+        payload: op.action === 'delete' ? null : Domain.deepClone(op.payload || {}),
+      };
+
+      records.set(key, nextRecord);
+      seenIdempotencyKeys.add(op.idempotencyKey);
+      outbox.push(op);
+
+      try {
+        await persistState();
+      } catch (err) {
+        // Atomic rollback of BOTH local record and outbox on persistence failure
+        if (prevRecord === undefined) records.delete(key);
+        else records.set(key, prevRecord);
+        seenIdempotencyKeys.delete(op.idempotencyKey);
+        const idx = outbox.findIndex((item) => item.idempotencyKey === op.idempotencyKey);
+        if (idx >= 0) outbox.splice(idx, 1);
+        throw err;
+      }
+
+      emitChange();
+      return { enqueued: true, duplicate: false, op, record: Domain.deepClone(nextRecord) };
+    }
+
+    /**
      * Flushes a snapshot of pending outbox ops.
      * - Preserves any new ops enqueued while flushOutbox is in-flight.
      * - Removes ONLY ops explicitly acknowledged by transport (`ok: true` or `idempotent_replay: true`).
@@ -386,6 +438,7 @@
       subscribe,
       enqueue,
       enqueueAndPersist,
+      mutateAndEnqueue,
       flushOutbox,
       pullAll,
       applyRemoteEvents,
