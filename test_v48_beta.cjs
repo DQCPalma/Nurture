@@ -68,6 +68,12 @@ async function run() {
     assert.equal(resolved.requiresResolution, false);
     assert.equal(resolved.canMigrate, true);
     assert.equal(resolved.plan.babies[0].birthTz, 'Europe/Lisbon');
+    assert.equal(resolved.plan.babies[0].birthRaw, '2026-10-01T08:00');
+    // Oct 1 in Europe/Lisbon is WEST (UTC+1), so 08:00 local -> 07:00:00.000Z
+    assert.equal(resolved.plan.babies[0].birthIso, '2026-10-01T07:00:00.000Z');
+    // Dec 8 in Europe/Lisbon is WET (UTC+0), so 08:00 local -> 08:00:00.000Z
+    assert.equal(resolved.plan.entries[0].recordedAtRaw, '2026-12-08T08:00');
+    assert.equal(resolved.plan.entries[0].recordedAtIso, '2026-12-08T08:00:00.000Z');
     assert.equal(resolved.plan.entries[1].legacyId, 'e1_unique_fixed');
     assert.equal(resolved.plan.entries[1].babyLegacyId, 'b2');
     assert.equal(resolved.plan.entries[1].recordedAtIso, '2026-12-08T09:00:00.000Z');

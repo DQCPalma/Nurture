@@ -780,8 +780,8 @@ export function App() {
           </div>
         )}
 
-        {/* Onboarding when no baby exists yet */}
-        {babies.length === 0 || showAddBaby ? (
+        {/* Onboarding when no baby exists yet (allow navigating to More to sign in / accept invite) */}
+        {(babies.length === 0 && nav !== 'more') || showAddBaby ? (
           <section className="card" style={{ maxWidth: 520, margin: '24px auto' }}>
             <h1 className="page-title" style={{ marginBottom: 6 }}>
               {babies.length === 0 ? 'Bem-vindo ao Nurture' : 'Adicionar bebé'}
@@ -818,7 +818,10 @@ export function App() {
                   <button type="button" className="btn" onClick={() => setShowAddBaby(false)}>Cancelar</button>
                 )}
                 {babies.length === 0 && !demoMode && (
-                  <button type="button" className="btn" onClick={() => setDemoMode(true)}>Explorar com dados demo</button>
+                  <>
+                    <button type="button" className="btn" onClick={() => setNav('more')}>Já tenho conta / convite</button>
+                    <button type="button" className="btn" onClick={() => setDemoMode(true)}>Explorar com dados demo</button>
+                  </>
                 )}
               </div>
             </form>

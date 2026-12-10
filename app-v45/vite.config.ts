@@ -13,8 +13,13 @@ function writePrecacheManifest() {
         .map((f) => `./${f.replace(/\\/g, '/')}`);
       fs.writeFileSync(
         path.join(outDir, 'precache-manifest.json'),
-        JSON.stringify({ version: '4.8.0', assets }, null, 2)
+        JSON.stringify({ version: '4.8.1', assets }, null, 2)
       );
+      // Copy lazy-loaded PDF/DOCX/OCR vendor libraries into dist/vendor for Cloudflare Pages & native builds
+      const vendorSrc = path.resolve(__dirname, '../www/vendor');
+      if (fs.existsSync(vendorSrc)) {
+        fs.cpSync(vendorSrc, path.join(outDir, 'vendor'), { recursive: true });
+      }
     },
   };
 }

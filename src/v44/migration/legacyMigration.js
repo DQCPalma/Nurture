@@ -327,13 +327,20 @@
       if (w.code === 'MISSING_TIMEZONE' || w.code === 'AMBIGUOUS_OR_MISSING_TZ') {
         const chosenTz = tzMap[w.key] || (resolutions.confirmDefaultTimezone === true ? fallbackTz : null);
         if (!validTimezone(chosenTz)) return false;
-        const item = findPlannedItem(w.collection, w.recordId);
+        const item = findPlannedItem(w.collection, w.recordId, w.details?.provisionalId);
         if (item) {
+          const tzTrim = chosenTz.trim();
           if (w.collection === 'babies') {
-            item.birthTz = chosenTz.trim();
+            const converted = Domain.convertLocalWithTimezone(item.birthRaw, tzTrim);
+            if (!converted) return false;
+            item.birthTz = tzTrim;
+            item.birthIso = converted;
             item.birthTzAmbiguous = false;
           } else {
-            item.timezone = chosenTz.trim();
+            const converted = Domain.convertLocalWithTimezone(item.recordedAtRaw, tzTrim);
+            if (!converted) return false;
+            item.timezone = tzTrim;
+            item.recordedAtIso = converted;
             item.timezoneAmbiguous = false;
           }
         }

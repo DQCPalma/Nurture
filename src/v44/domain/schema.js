@@ -101,6 +101,56 @@
     };
   }
 
+  /**
+   * Deterministically converts a naive local timestamp (YYYY-MM-DDTHH:mm[:ss]) + explicit timezone
+   * (UTC, Z, ±HH:MM, or IANA zone like Europe/Lisbon) into a UTC ISO-8601 string, preserving raw text.
+   */
+  function convertLocalWithTimezone(rawLocal, tz) {
+    if (!rawLocal || !tz) return null;
+    const text = String(rawLocal).trim();
+    const zone = String(tz).trim();
+    if (ISO_TZ_RE.test(text)) {
+      const d = new Date(text);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    }
+    const m = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (!m) return null;
+    const [, y, mo, da, hh = '00', mi = '00', ss = '00'] = m;
+
+    if (zone === 'Z' || zone.toUpperCase() === 'UTC') {
+      return new Date(`${y}-${mo}-${da}T${hh}:${mi}:${ss}Z`).toISOString();
+    }
+    const offMatch = zone.match(/^([+-])(\d{2}):?(\d{2})$/);
+    if (offMatch) {
+      const normOff = `${offMatch[1]}${offMatch[2]}:${offMatch[3]}`;
+      const d = new Date(`${y}-${mo}-${da}T${hh}:${mi}:${ss}${normOff}`);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    }
+
+    // IANA timezone conversion via Intl.DateTimeFormat (2-pass handles DST transitions accurately)
+    try {
+      const wallUtcMs = Date.UTC(+y, +mo - 1, +da, +hh, +mi, +ss);
+      const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: zone,
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hourCycle: 'h23',
+      });
+      const partsToUtcMs = (ms) => {
+        const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+        return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+      };
+      let guess = wallUtcMs;
+      for (let i = 0; i < 2; i++) {
+        const diff = partsToUtcMs(guess) - wallUtcMs;
+        guess -= diff;
+      }
+      return new Date(guess).toISOString();
+    } catch {
+      return null;
+    }
+  }
+
   function buildIdempotencyKey(collection, recordId, revisionTag) {
     return ['v44', collection, String(recordId || 'unknown'), String(revisionTag || '1')].join(':');
   }
@@ -166,6 +216,7 @@
     isValidLegacyId,
     normalizeBabyName,
     analyzeTimestamp,
+    convertLocalWithTimezone,
     buildIdempotencyKey,
     createSyncOp,
     validateCareRecordInput,
