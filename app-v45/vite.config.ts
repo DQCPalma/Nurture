@@ -9,7 +9,7 @@ function writePrecacheManifest() {
     writeBundle(options: { dir?: string }, bundle: Record<string, any>) {
       const outDir = options.dir || path.resolve(__dirname, 'dist');
       const assets = Object.keys(bundle)
-        .filter((f) => /\.(js|css|html)$/.test(f))
+        .filter((f) => /\.(js|css)$/.test(f))
         .map((f) => `./${f.replace(/\\/g, '/')}`);
       fs.writeFileSync(
         path.join(outDir, 'precache-manifest.json'),

@@ -5,14 +5,19 @@
  * - Cleans up ONLY Nurture-owned caches (prefix 'nurture-universal-shell-').
  */
 const CACHE_PREFIX = 'nurture-universal-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}v4.8.0`;
+const CACHE_NAME = `${CACHE_PREFIX}v4.8.1`;
 const SHELL_ASSETS = [
   './',
-  './index.html',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
 ];
+
+async function cleanResponse(res) {
+  if (!res || !res.redirected) return res;
+  const body = await res.arrayBuffer();
+  return new Response(body, { status: 200, statusText: 'OK', headers: res.headers });
+}
 
 function isNurtureStaticAsset(request, url) {
   if (request.method !== 'GET') return false;
@@ -72,7 +77,18 @@ self.addEventListener('fetch', (event) => {
 
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request).catch(() => caches.match('./index.html'))
+      fetch(event.request)
+        .then(async (res) => {
+          if (res && res.ok && res.type === 'basic') {
+            const clean = await cleanResponse(res.clone());
+            caches.open(CACHE_NAME).then((c) => c.put('./', clean)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(async () => {
+          const hit = (await caches.match('./')) || (await caches.match(event.request));
+          return hit ? cleanResponse(hit) : Response.error();
+        })
     );
     return;
   }
