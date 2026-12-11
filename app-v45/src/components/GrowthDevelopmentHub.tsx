@@ -487,7 +487,7 @@ export const GrowthDevelopmentHub: React.FC<GrowthDevelopmentHubProps> = ({
                 </div>
                 <div>
                   <span className="muted">{t('gd_sleep_wake')}</span>
-                  <strong>{formatDuration(unified.sleep.rolling24h.wakeWindows?.avgWakeMin || 0)}</strong>
+                  <strong>{unified.sleep.rolling24h.wakeWindows?.avgWakeMin != null ? formatDuration(unified.sleep.rolling24h.wakeWindows.avgWakeMin) : '—'}</strong>
                 </div>
               </div>
               {unified.sleep.dataQuality.hasOngoing && (

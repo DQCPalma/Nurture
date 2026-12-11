@@ -116,9 +116,9 @@
       const whoPart = lw.who && lw.who.percentile !== null
         ? pick(
             loc,
-            ` (referência estatística OMS: P${Math.round(lw.who.percentile)}, z=${lw.who.z})`,
-            ` (WHO statistical reference: P${Math.round(lw.who.percentile)}, z=${lw.who.z})`,
-            ` (referencia estadística OMS: P${Math.round(lw.who.percentile)}, z=${lw.who.z})`
+            ` (referência estatística OMS, aproximada: P${Math.round(lw.who.percentile)}, z=${lw.who.z})`,
+            ` (approximate WHO statistical reference: P${Math.round(lw.who.percentile)}, z=${lw.who.z})`,
+            ` (referencia estadística OMS, aproximada: P${Math.round(lw.who.percentile)}, z=${lw.who.z})`
           )
         : '';
       const velPart = vel.hasEnoughPoints && vel.latestRate !== null

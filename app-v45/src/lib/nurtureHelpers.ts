@@ -41,6 +41,7 @@ const H: Record<string, [string, string, string]> = {
   no_duration: ['Duração não registada', 'Duration not recorded', 'Duración no registrada'], growth: ['Crescimento', 'Growth', 'Crecimiento'],
   measurement: ['Medição', 'Measurement', 'Medición'], hc: ['PC', 'HC', 'PC'], health: ['Saúde', 'Health', 'Salud'], entry: ['Registo', 'Entry', 'Registro'],
   appointment: ['Consulta', 'Appointment', 'Cita'], scheduled: ['Agendamento', 'Scheduled', 'Programada'], observation: ['Observação', 'Observation', 'Observación'],
+  handover: ['Passagem', 'Handover', 'Relevo'], handover_ack: ['Passagem lida', 'Handover read', 'Relevo leído'], task: ['Tarefa', 'Task', 'Tarea'], milestone: ['Marco observado', 'Milestone observed', 'Hito observado'],
   solid_food: ['Alimentação sólida', 'Solid food', 'Alimentación sólida'], memory: ['Memória', 'Memory', 'Recuerdo'],
   sync_conflict: ['Alteração em conflito · rever', 'Conflicting change · review', 'Cambio en conflicto · revisar'],
   sync_syncing: ['A sincronizar…', 'Syncing…', 'Sincronizando…'], offline: ['Sem ligação', 'Offline', 'Sin conexión'],
@@ -148,6 +149,10 @@ export function describeRecord(r: CareRecordItem): { title: string; detail: stri
     return { title: `${h('appointment')} · ${r.title || h('scheduled')}`, detail: r.note || '' };
   }
   if (r.type === 'observation') {
+    const kind = r.extraPayload?.coord?.kind;
+    if (kind) return { title: h(kind === 'task_state' ? 'task' : kind), detail: r.note || '' };
+    const ms = /^\[milestone:[a-z0-9-]+\]\s*/i;
+    if (ms.test(r.note || '')) return { title: h('milestone'), detail: (r.note || '').replace(ms, '') };
     return { title: h('observation'), detail: r.note || '' };
   }
   return { title: r.type === 'food' ? h('solid_food') : h('memory'), detail: r.note || '' };
@@ -362,6 +367,28 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
       note: 'Valor fictício',
     });
   });
+
+  // Family coordination demo: three fictitious caregivers, one repeated feed, handovers, tasks and an appointment
+  const H = 3600000;
+  const iso = (offset: number) => new Date(now + offset).toISOString();
+  const obs = (id: string, offset: number, caregiver: string, note: string, coord?: Record<string, any>) =>
+    records.push({
+      id, collection: 'observations', babyId: b1, type: 'observation', at: iso(offset), caregiver, note,
+      extraPayload: coord ? { coord: { v: 1, ...coord } } : undefined,
+    });
+  for (const [id, offset, caregiver] of [['demo-dup-a', -100 * 60000, 'Avó (Demo)'], ['demo-dup-b', -98 * 60000, 'Mãe (Demo)']] as const) {
+    records.push({ id, collection: 'care_records', babyId: b1, type: 'feed', at: iso(offset), method: 'formula', ml: 110, caregiver, note: '' });
+  }
+  records.push({ id: 'demo-diaper-1', collection: 'care_records', babyId: b1, type: 'diaper', at: iso(-70 * 60000), diaper: 'both', caregiver: 'Avó (Demo)', note: '' });
+  obs('demo-note-1', -5 * H, 'Avó (Demo)', 'Esteve bem-disposta no passeio.');
+  obs('demo-ho-1', -26 * H, 'Pai (Demo)', 'Saco das fraldas reposto.', { kind: 'handover' });
+  obs('demo-ho-1-ack', -25.5 * H, 'Mãe (Demo)', 'Passagem lida', { kind: 'handover_ack', ref: 'demo-ho-1' });
+  obs('demo-ho-2', -1 * H, 'Avó (Demo)', 'O casaco está na cadeira. Biberões lavados.', { kind: 'handover' });
+  obs('demo-task-1', -20 * H, 'Mãe (Demo)', 'Comprar fraldas', { kind: 'task', category: 'care', due: iso(20 * H) });
+  obs('demo-task-2', -30 * H, 'Pai (Demo)', 'Levar o boletim de saúde', { kind: 'task', category: 'appointment', due: null });
+  obs('demo-task-3', -30 * H, 'Pai (Demo)', 'Lavar a roupa da cama', { kind: 'task', category: 'care', due: null });
+  obs('demo-task-3-done', -8 * H, 'Avó (Demo)', 'Tarefa concluída: Lavar a roupa da cama', { kind: 'task_state', ref: 'demo-task-3', done: true });
+  records.push({ id: 'demo-appt-1', collection: 'appointments', babyId: b1, type: 'appointment', at: iso(3 * D), title: 'Consulta de rotina (Demo)', caregiver: 'Mãe (Demo)', note: '' });
 
   return { babies, records };
 }

@@ -31,7 +31,7 @@ await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nurture-v52-cdp-'));
 const chrome = spawn(
   CHROME,
-  ['--headless=new', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', 'about:blank'],
+  ['--headless=new', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', ...(process.env.CHROME_FLAGS || '').split(' ').filter(Boolean), 'about:blank'],
   { stdio: 'ignore' }
 );
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -105,7 +105,7 @@ try {
   await load();
 
   for (const [loc, navLabel, w, h, mobile] of checks) {
-    await js(`localStorage.setItem('nurture-locale', ${JSON.stringify(loc)}); localStorage.setItem('nurture-whats-new-seen', '5.2.0-rc.1')`);
+    await js(`localStorage.setItem('nurture-locale', ${JSON.stringify(loc)}); localStorage.setItem('nurture-whats-new-seen', '5.3.0-rc.1')`);
     await viewport(w, h, mobile);
     await load();
     assert.ok((await clickText('.tab-btn', navLabel)) || (await clickText('.nav-item', navLabel)), `${loc}: open Analytics`);

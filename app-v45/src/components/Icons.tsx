@@ -48,6 +48,9 @@ export const IconGrowth: React.FC<IconProps> = ({ size, className }) => (
 export const IconHealth: React.FC<IconProps> = ({ size, className }) => (
   <svg {...base(size, className)}><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z" /></svg>
 );
+export const IconFamily: React.FC<IconProps> = ({ size, className }) => (
+  <svg {...base(size, className)}><circle cx="8" cy="8" r="3" /><circle cx="17" cy="9.5" r="2.2" /><path d="M2.5 20c0-3.6 2.4-6 5.5-6s5.5 2.4 5.5 6M14.5 15.2c3.6-1 6.8 1 7 4.8" /></svg>
+);
 export const IconSun: React.FC<IconProps> = ({ size, className }) => (
   <svg {...base(size, className)}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
 );

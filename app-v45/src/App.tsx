@@ -10,6 +10,7 @@ import type { BabyProfile, CareRecordItem, ConflictItem, FamilySummary, FeedMeth
 import { detectLocale, saveLocale, translate, type Locale } from './lib/i18n';
 import { AccountLifecycle, PushControls, VersionCard, WhatsNewDialog } from './components/V50Commercial';
 import { NutritionDashboard } from './components/NutritionDashboard';
+import { FamilyHub } from './components/FamilyHub';
 import { GrowthDevelopmentHub } from './components/GrowthDevelopmentHub';
 import MilestonesRegistry from '@v44/intelligence/milestonesRegistry.js';
 import {
@@ -32,6 +33,7 @@ import {
   IconAnalytics,
   IconDiaper,
   IconEdit,
+  IconFamily,
   IconFeed,
   IconGrowth,
   IconHealth,
@@ -47,6 +49,14 @@ import {
 import { QuickLogSheet } from './components/QuickLogSheet';
 import { ParityTools } from './components/ParityTools';
 
+// The server keeps only the nested `payload`, so structured extras are read back from there after a sync.
+function readExtra(p: any, nested: any): Record<string, any> | undefined {
+  const own = nested.extraPayload || p.extraPayload;
+  const out: Record<string, any> = own && typeof own === 'object' ? { ...own } : {};
+  for (const k of ['coord', 'milestoneId', 'length_posture']) if (nested[k] != null && out[k] == null) out[k] = nested[k];
+  return Object.keys(out).length ? out : undefined;
+}
+
 function mapEngineRecords(engine: any): { babies: BabyProfile[]; records: CareRecordItem[] } {
   const rawBabies = engine.getActiveRecords('babies') || [];
   const babies: BabyProfile[] = rawBabies.map((b: any) => ({
@@ -59,7 +69,9 @@ function mapEngineRecords(engine: any): { babies: BabyProfile[]; records: CareRe
     milk: b.payload?.milk_label || '',
     clinical: b.payload?.clinical_plan || '',
     revision: b.revision,
+    familyId: b.payload?.family_id || null,
   }));
+  const pending = new Set<string>(engine.getPendingRecordKeys?.() || []);
 
   const records: CareRecordItem[] = [];
   for (const col of ['care_records', 'growth_measurements', 'appointments', 'observations'] as const) {
@@ -103,7 +115,12 @@ function mapEngineRecords(engine: any): { babies: BabyProfile[]; records: CareRe
         note: p.note ?? nested.note,
         caregiver: nested.caregiver || p.caregiver || '',
         revision: r.revision,
-        extraPayload: nested.extraPayload || (p.extraPayload && typeof p.extraPayload === 'object' ? p.extraPayload : undefined),
+        extraPayload: readExtra(p, nested),
+        length_posture: nested.length_posture ?? p.length_posture ?? null,
+        familyId: p.family_id || null,
+        createdBy: p.created_by || null,
+        updatedBy: p.updated_by || null,
+        pending: pending.has(`${col}:${r.recordId}`),
       });
     }
   }
@@ -147,7 +164,7 @@ export function App() {
 
   // Quick Log / Edit sheet
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [sheetKind, setSheetKind] = useState<'feed' | 'diaper' | 'sleep' | 'growth'>('feed');
+  const [sheetKind, setSheetKind] = useState<'feed' | 'diaper' | 'sleep' | 'growth' | 'appointment' | 'observation'>('feed');
   const [editingRecord, setEditingRecord] = useState<CareRecordItem | null>(null);
 
   // Onboarding / Add baby form
@@ -199,6 +216,9 @@ export function App() {
   const [hydratedNamespace, setHydratedNamespace] = useState<string | null>(null);
   const [syncSnap, setSyncSnap] = useState({ status: 'local-only', pendingOutboxCount: 0, conflictCount: 0 });
   const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  const [demoCaregiver, setDemoCaregiver] = useState('Pai (Demo)');
   const [toast, setToast] = useState<{ text: string; undoRecord?: CareRecordItem; undoScopeGen?: number; undoNamespace?: string } | null>(null);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
@@ -276,6 +296,27 @@ export function App() {
     navigator.serviceWorker?.addEventListener('message', onMsg);
     return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
   }, [userId, cloud]);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine !== false);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+
+  // Members (ids, roles, status only) belong to one family: drop them on every switch, reload for the Family hub
+  useEffect(() => {
+    setFamilyMembers([]);
+    if (nav !== 'family' || demoMode || !userId || !selectedFamilyId || !cloud.isConfigured()) return undefined;
+    let cancelled = false;
+    cloud.listMembers(selectedFamilyId)
+      .then((m: any) => { if (!cancelled && Array.isArray(m)) setFamilyMembers(m); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [nav === 'family', cloud, userId, selectedFamilyId, demoMode]);
 
   // Prevent stale dialogs or Undo actions from crossing baby/account/family boundaries
   useEffect(() => {
@@ -427,6 +468,7 @@ export function App() {
   useEffect(() => {
     const gen = ++scopeGenRef.current;
     setHydratedNamespace(null);
+    setLastSyncedAt(null);
 
     const unsub = syncEngine.subscribe(() => {
       if (scopeGenRef.current === gen) syncUiFromEngine();
@@ -464,7 +506,9 @@ export function App() {
               length_cm: r.length_cm,
               head_cm: r.head_cm,
               note: r.note || '',
-              payload: { method: r.method, ml: r.ml, minutes: r.minutes, diaper: r.diaper, caregiver: r.caregiver, note: r.note || '' },
+              title: r.title,
+              extraPayload: r.extraPayload,
+              payload: { ...(r.extraPayload || {}), method: r.method, ml: r.ml, minutes: r.minutes, diaper: r.diaper, title: r.title, caregiver: r.caregiver, note: r.note || '' },
             },
           })),
         ];
@@ -480,6 +524,10 @@ export function App() {
       } else if (scopeGenRef.current === gen) {
         setSleepTimers({});
       }
+
+      const savedSync = await persistence.readMeta(`last_sync:${activeNamespace}`);
+      if (scopeGenRef.current !== gen) return;
+      setLastSyncedAt(savedSync?.at || null);
 
       syncUiFromEngine();
       setHydratedNamespace(activeNamespace);
@@ -502,6 +550,9 @@ export function App() {
       onSync: () => {
         if (scopeGenRef.current === gen) {
           setSessionExpired(false);
+          const at = new Date().toISOString();
+          setLastSyncedAt(at);
+          persistence.writeMeta(`last_sync:${activeNamespace}`, { at }).catch(() => {});
           syncUiFromEngine();
         }
       },
@@ -513,6 +564,7 @@ export function App() {
           // Revoked membership or denied beta access: purge cached cloud records for this family immediately!
           handle.stop();
           await syncEngine.purgeNamespaceCache().catch(() => {});
+          await persistence.writeMeta(`last_sync:${activeNamespace}`, null).catch(() => {});
           setSelectedFamilyId(null);
           if (userId) await cloud.setSelectedFamily(null, userId).catch(() => {});
           setCloudMessage(t('family_revoked'));
@@ -526,6 +578,16 @@ export function App() {
       if (autoSyncRef.current === handle) autoSyncRef.current = null;
     };
   }, [cloud, syncEngine, userId, selectedFamilyId, demoMode, hydratedNamespace, activeNamespace, syncUiFromEngine]);
+
+  // Every Family Intelligence call is bound to this exact account + family; anything else is denied by the engine
+  const familyScope = useMemo(() => ({
+    namespace: activeNamespace,
+    mode: demoMode ? 'demo' : userId && selectedFamilyId ? 'account' : 'local',
+    familyId: demoMode ? null : selectedFamilyId,
+    userId: demoMode ? null : userId,
+    role: demoMode ? 'caregiver' : families.find((f) => f.family_id === selectedFamilyId)?.role || null,
+    status: 'active',
+  }), [activeNamespace, demoMode, userId, selectedFamilyId, families]);
 
   const activeBaby = useMemo(() => babies.find((b) => b.id === activeBabyId) || babies[0] || null, [babies, activeBabyId]);
   const babyRecords = useMemo(() => (activeBaby ? records.filter((r) => r.babyId === activeBaby.id) : []), [records, activeBaby]);
@@ -559,6 +621,10 @@ export function App() {
     e.preventDefault();
     const clean = newBabyName.trim();
     if (!clean) return;
+    if (familyScope.role === 'viewer') {
+      showToast(t('fh_read_only'));
+      return;
+    }
     const id = makeUuid();
     try {
       await syncEngine.mutateAndEnqueue({
@@ -591,8 +657,9 @@ export function App() {
     opts?: { clearSleepTimer?: boolean }
   ) {
     const startGen = scopeGenRef.current;
+    if (familyScope.role === 'viewer') throw new Error(t('fh_read_only'));
     const id = existingId || makeUuid();
-    const caregiverName = userEmail ? userEmail.split('@')[0] : demoMode ? 'Cuidador (Demo)' : 'Este dispositivo';
+    const caregiverName = userEmail ? userEmail.split('@')[0] : demoMode ? demoCaregiver : 'Este dispositivo';
     const extra = rec.extraPayload && typeof rec.extraPayload === 'object' ? rec.extraPayload : {};
     const payload: any = {
       ...extra,
@@ -646,6 +713,10 @@ export function App() {
   }
 
   async function handleDeleteRecord(item: CareRecordItem) {
+    if (familyScope.role === 'viewer') {
+      showToast(t('fh_read_only'));
+      return;
+    }
     const startGen = scopeGenRef.current;
     try {
       if (scopeGenRef.current !== startGen) return;
@@ -979,7 +1050,7 @@ export function App() {
   const syncLabel = friendlySyncLabel(syncSnap.status, syncSnap.pendingOutboxCount, syncSnap.conflictCount, demoMode);
   const syncPillClass = syncSnap.conflictCount > 0 ? 'pill warn' : syncSnap.status === 'synced' || syncSnap.status === 'synced-simulated' ? 'pill ok' : 'pill';
 
-  function openQuickLog(kind: 'feed' | 'diaper' | 'sleep' | 'growth') {
+  function openQuickLog(kind: 'feed' | 'diaper' | 'sleep' | 'growth' | 'appointment' | 'observation') {
     if (!activeBaby) {
       setShowAddBaby(true);
       return;
@@ -1008,6 +1079,9 @@ export function App() {
         </button>
         <button type="button" className={`nav-item ${nav === 'analytics' ? 'active' : ''}`} onClick={() => setNav('analytics')}>
           <IconAnalytics /> {t('nav_analytics')}
+        </button>
+        <button type="button" className={`nav-item ${nav === 'family' ? 'active' : ''}`} onClick={() => setNav('family')}>
+          <IconFamily /> {t('fh_nav')}
         </button>
         <button type="button" className={`nav-item ${nav === 'more' ? 'active' : ''}`} onClick={() => setNav('more')}>
           <IconMore /> {t('nav_more')}
@@ -1164,6 +1238,11 @@ export function App() {
                   </button>
                 </div>
 
+                <button type="button" className="card fh-entry" data-testid="open-family" onClick={() => setNav('family')}>
+                  <IconFamily size={22} />
+                  <span><strong>{t('fh_entry_title')}</strong><span className="muted">{t('fh_entry_sub')}</span></span>
+                </button>
+
                 {/* Today Summaries (never fabricates missing values) */}
                 <div className="stat-grid">
                   <div className="stat-tile">
@@ -1315,6 +1394,34 @@ export function App() {
                     extraPayload: formatted.extraPayload,
                   });
                 }}
+              />
+            )}
+
+            {/* FAMILY INTELLIGENCE HUB (V5.3) — never rendered with another namespace's records */}
+            {nav === 'family' && activeBaby && hydratedNamespace === activeNamespace && (
+              <FamilyHub
+                key={activeNamespace}
+                scope={familyScope}
+                locale={locale}
+                babies={babies}
+                records={records}
+                members={familyMembers}
+                activeBaby={activeBaby}
+                sleepTimers={sleepTimers}
+                sync={{
+                  status: syncSnap.status,
+                  pendingCount: syncEngine.getPendingRecordKeys().length,
+                  conflictCount: syncSnap.conflictCount,
+                  lastSyncedAt,
+                  online,
+                }}
+                demoCaregiver={demoMode ? demoCaregiver : null}
+                onDemoCaregiver={setDemoCaregiver}
+                onSelectBaby={setActiveBabyId}
+                onSave={(rec) => handleSaveRecord(rec)}
+                onDelete={handleDeleteRecord}
+                onLog={openQuickLog}
+                onToast={(msg) => showToast(msg)}
               />
             )}
 

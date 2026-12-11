@@ -51,3 +51,6 @@ build/
 google-services.json
 *service-account*.json
 webpush-vapid.json
+
+# Local Wrangler cache (contains account details)
+.wrangler/

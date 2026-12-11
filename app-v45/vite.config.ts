@@ -13,7 +13,7 @@ function writePrecacheManifest() {
         .map((f) => `./${f.replace(/\\/g, '/')}`);
       fs.writeFileSync(
         path.join(outDir, 'precache-manifest.json'),
-        JSON.stringify({ version: '5.2.0-rc.1', assets }, null, 2)
+        JSON.stringify({ version: '5.3.0-rc.1', assets }, null, 2)
       );
       // Copy lazy-loaded PDF/DOCX/OCR vendor libraries into dist/vendor for Cloudflare Pages & native builds
       const vendorSrc = path.resolve(__dirname, '../www/vendor');

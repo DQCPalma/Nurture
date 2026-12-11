@@ -7,6 +7,8 @@
  * - Sex-specific percentiles and z-scores, chronological & preterm corrected age.
  * - Growth velocity (g/day, g/week, cm/week, cm/month) and weight change since birth.
  * - Detects invalid, duplicated, and inconsistent measurements without silent data loss.
+ * - APPROXIMATE: LMS rows are weekly (0–13 w) / monthly (3–60 m) and linearly interpolated; see WHO_APPROXIMATION.
+ * - WHO length (<24 m, recumbent) vs height (≥24 m, standing) differ by 0.7 cm; posture is handled explicitly.
  * - Strictly distinguishes recorded measurements from WHO reference distributions.
  */
 (function (root) {
@@ -38,6 +40,26 @@
     head_cm: { min: 20, max: 65 },
   };
 
+  const STANDING_FROM_DAYS = 24 * (365.25 / 12);
+  const POSTURE_OFFSET_CM = 0.7; // WHO 2006: recumbent length − standing height
+
+  // Largest |z| difference from WHO's official daily tables at −3..+3 SD, measured 2026-12-11 over days 0–1826,
+  // both sexes, then rounded up. Enforced by test_v53_family.cjs against tests/fixtures/who2006_daily_vectors.json.
+  const WHO_APPROXIMATION = {
+    method: 'linear_interpolation_of_sampled_lms',
+    official: false,
+    maxAbsZError: { weightFirst2Weeks: 0.15, otherwise: 0.04 },
+  };
+
+  function approximationFor(metric, ageDays) {
+    const e = WHO_APPROXIMATION.maxAbsZError;
+    return { approximate: true, maxAbsZError: metric === 'weight' && ageDays < 14 ? e.weightFirst2Weeks : e.otherwise };
+  }
+
+  function normPosture(p) {
+    return p === 'recumbent' || p === 'standing' ? p : null;
+  }
+
   function round1(n) {
     return Number.isFinite(n) ? Math.round(n * 10) / 10 : null;
   }
@@ -49,7 +71,7 @@
    * Computes WHO 2006 z-score and percentile for a single measurement using reused BCI/BCI31 LMS tables.
    * Never extrapolates outside [0, 60 months] or when sex is unspecified.
    */
-  function evaluateWhoPoint(sex, metric, ageDays, value) {
+  function evaluateWhoPoint(sex, metric, ageDays, value, posture) {
     if (!BCI || !BCI31) return { eligible: false, reason: 'who_tables_unavailable', z: null, percentile: null };
     if (sex !== 'M' && sex !== 'F') return { eligible: false, reason: 'sex_unspecified', z: null, percentile: null };
     if (!Number.isFinite(value) || value <= 0) return { eligible: false, reason: 'invalid_value', z: null, percentile: null };
@@ -60,7 +82,14 @@
     const lmsRow = BCI31.lms(sex, metric, ageDays);
     if (!lmsRow) return { eligible: false, reason: 'out_of_range', z: null, percentile: null };
     const [l, m, s] = lmsRow;
-    const x = metric === 'weight' ? value / 1000 : value;
+    // Convert a stature measured in the other posture to the one WHO uses at this age (recorded value is untouched).
+    const whoPosture = metric === 'length' ? (ageDays >= STANDING_FROM_DAYS ? 'standing' : 'recumbent') : null;
+    const recordedPosture = metric === 'length' ? normPosture(posture) : null;
+    const postureAdjustmentCm =
+      recordedPosture && recordedPosture !== whoPosture
+        ? whoPosture === 'standing' ? -POSTURE_OFFSET_CM : POSTURE_OFFSET_CM
+        : 0;
+    const x = metric === 'weight' ? value / 1000 : value + postureAdjustmentCm;
     const z = Math.abs(l) < 1e-8 ? Math.log(x / m) / s : (Math.pow(x / m, l) - 1) / (l * s);
     if (!Number.isFinite(z)) return { eligible: false, reason: 'z_non_finite', z: null, percentile: null };
 
@@ -72,7 +101,11 @@
       z: round2(z),
       percentile,
       medianReference: metric === 'weight' ? Math.round(m * 1000) : round2(m),
-      statureMode: metric === 'length' ? (ageDays >= 24 * (365.25 / 12) ? 'standing_height' : 'recumbent_length') : null,
+      statureMode: metric === 'length' ? (whoPosture === 'standing' ? 'standing_height' : 'recumbent_length') : null,
+      recordedPosture,
+      postureAssumed: metric === 'length' && recordedPosture === null,
+      postureAdjustmentCm,
+      approximation: approximationFor(metric, ageDays),
     };
   }
 
@@ -107,6 +140,7 @@
       category: 'who_reference_distribution',
       source: 'WHO Child Growth Standards (2006)',
       sourceUrl: BCI.SOURCES?.[metric] || 'https://www.who.int/tools/child-growth-standards',
+      approximation: WHO_APPROXIMATION,
       sex,
       metric,
       minAgeDays: round1(lo),
@@ -128,7 +162,11 @@
     let latestWeekly = null;
     let latestMonthly = null;
     const recentSpan = (last.ms - prev.ms) / 86400000;
-    if (recentSpan >= minSpan) {
+    // Length and height are different measurements: never derive a rate across a posture change.
+    const posture = (p) => (p.who && p.who.statureMode ? p.posture || (p.who.statureMode === 'standing_height' ? 'standing' : 'recumbent') : p.posture || null);
+    const recentPostureMixed = posture(last) !== posture(prev);
+    const overallPostureMixed = posture(last) !== posture(first);
+    if (recentSpan >= minSpan && !recentPostureMixed) {
       const perDay = (last.value - prev.value) / recentSpan;
       latestRate = unit === 'g' ? round1(perDay) : round2(perDay);
       latestWeekly = unit === 'g' ? round1(perDay * 7) : round2(perDay * 7);
@@ -137,7 +175,7 @@
 
     let overallRate = null;
     const totalSpan = (last.ms - first.ms) / 86400000;
-    if (totalSpan >= minSpan) {
+    if (totalSpan >= minSpan && !overallPostureMixed) {
       const perDay = (last.value - first.value) / totalSpan;
       overallRate = unit === 'g' ? round1(perDay) : round2(perDay);
     }
@@ -149,6 +187,7 @@
       latestMonthly,
       recentSpanDays: round1(recentSpan),
       totalSpanDays: round1(totalSpan),
+      postureMixed: recentPostureMixed || overallPostureMixed,
       hasEnoughPoints: recentSpan >= minSpan || totalSpan >= minSpan,
     };
   }
@@ -228,7 +267,10 @@
             : chronAgeDays
           : null;
 
-      const who = evaluateWhoPoint(baby && baby.sex, metric, evalAgeDays, val);
+      const recPosture = metric === 'length'
+        ? normPosture(rec.length_posture ?? (rec.extraPayload && rec.extraPayload.length_posture))
+        : null;
+      const who = evaluateWhoPoint(baby && baby.sex, metric, evalAgeDays, val, recPosture);
       const point = {
         id: rec.id || `g-${metric}-${ms}`,
         at: new Date(ms).toISOString(),
@@ -238,6 +280,7 @@
         correctedAgeDays: useCorrected ? evalAgeDays : null,
         ageBasis: useCorrected ? 'corrected' : 'chronological',
         who,
+        posture: recPosture,
         inconsistencyFlag,
         note: rec.note || '',
       };
@@ -355,6 +398,7 @@
         organization: 'WHO',
         title: 'WHO Child Growth Standards (2006, 0–60 months)',
         url: 'https://www.who.int/tools/child-growth-standards',
+        approximation: WHO_APPROXIMATION,
         usesCorrectedAge: Boolean(ageInfo.isPreterm && ageInfo.correctedAgeApplicable),
       },
       latest: {
@@ -375,6 +419,8 @@
     ENGINE_VERSION,
     WHO_MAX_DAYS,
     PERCENTILE_Z,
+    WHO_APPROXIMATION,
+    POSTURE_OFFSET_CM,
     evaluateWhoPoint,
     buildWhoReferenceCurves,
     analyzeGrowth,

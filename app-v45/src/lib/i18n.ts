@@ -1,5 +1,7 @@
 export type Locale = 'pt-PT' | 'en' | 'es-ES';
 
+import { FAMILY_STRINGS } from './familyStrings';
+
 const STORAGE_KEY = 'nurture-locale';
 
 const DICT: Record<Locale, Record<string, string>> = {
@@ -311,7 +313,7 @@ const DICT: Record<Locale, Record<string, string>> = {
     gd_metric_weight: 'Peso (kg)',
     gd_metric_length: 'Comprimento (cm)',
     gd_metric_head: 'Perímetro cefálico (cm)',
-    gd_who_chart_note: 'Curvas de referência populacional OMS 2006 (P3–P97) vs. medições registadas. Referência estatística — nunca é diagnóstico.',
+    gd_who_chart_note: 'Curvas de referência populacional OMS 2006 (P3–P97) vs. medições registadas. Referência estatística — nunca é diagnóstico. Valores aproximados: tabelas semanais/mensais interpoladas, diferença até cerca de 0,04 z face às tabelas diárias oficiais (até 0,15 z no peso nas 2 primeiras semanas). Comprimento deitado antes dos 24 meses, altura em pé depois.',
     gd_who_no_sex: 'Define o sexo (M/F) no perfil do bebé para visualizar as curvas de referência OMS.',
     gd_velocity_title: 'Velocidade de crescimento & desde o nascimento',
     gd_since_birth: 'Alteração desde o nascimento',
@@ -324,7 +326,7 @@ const DICT: Record<Locale, Record<string, string>> = {
     gd_sleep_24h: 'Sono nas últimas 24 h',
     gd_sleep_today: 'Sono hoje (dia civil)',
     gd_sleep_longest: 'Maior período',
-    gd_sleep_wake: 'Janela de vigília média',
+    gd_sleep_wake: 'Intervalo médio entre sonos registados (não confirma vigília)',
     gd_sleep_episodes: 'períodos',
     gd_sleep_ongoing: 'Sessão de sono em curso incluída',
     gd_sleep_overlap_warn: 'Registos sobrepostos consolidados para evitar dupla contagem.',
@@ -658,7 +660,7 @@ const DICT: Record<Locale, Record<string, string>> = {
     gd_metric_weight: 'Weight (kg)',
     gd_metric_length: 'Length / Height (cm)',
     gd_metric_head: 'Head circumference (cm)',
-    gd_who_chart_note: 'WHO 2006 population reference curves (P3–P97) vs. recorded measurements. Statistical reference — never a diagnosis.',
+    gd_who_chart_note: 'WHO 2006 population reference curves (P3–P97) vs. recorded measurements. Statistical reference — never a diagnosis. Approximate: weekly/monthly tables are interpolated, within about 0.04 z of the official daily tables (0.15 z for weight in the first 2 weeks). Lying length before 24 months, standing height after.',
     gd_who_no_sex: 'Set baby sex (M/F) in the profile to display WHO reference curves.',
     gd_velocity_title: 'Growth velocity & since birth',
     gd_since_birth: 'Weight change since birth',
@@ -671,7 +673,7 @@ const DICT: Record<Locale, Record<string, string>> = {
     gd_sleep_24h: 'Sleep in last 24 h',
     gd_sleep_today: 'Sleep today (calendar day)',
     gd_sleep_longest: 'Longest stretch',
-    gd_sleep_wake: 'Avg wake window',
+    gd_sleep_wake: 'Avg gap between recorded sleeps (not confirmed awake)',
     gd_sleep_episodes: 'episodes',
     gd_sleep_ongoing: 'Ongoing sleep session included',
     gd_sleep_overlap_warn: 'Overlapping sleep logs were merged to prevent double-counting.',
@@ -1005,7 +1007,7 @@ const DICT: Record<Locale, Record<string, string>> = {
     gd_metric_weight: 'Peso (kg)',
     gd_metric_length: 'Longitud / Estatura (cm)',
     gd_metric_head: 'Perímetro cefálico (cm)',
-    gd_who_chart_note: 'Curvas de referencia poblacional OMS 2006 (P3–P97) frente a mediciones registradas. Referencia estadística — nunca es un diagnóstico.',
+    gd_who_chart_note: 'Curvas de referencia poblacional OMS 2006 (P3–P97) frente a mediciones registradas. Referencia estadística — nunca es un diagnóstico. Valores aproximados: tablas semanales/mensuales interpoladas, diferencia de hasta unos 0,04 z frente a las tablas diarias oficiales (0,15 z en el peso durante las 2 primeras semanas). Longitud tumbado antes de los 24 meses, talla de pie después.',
     gd_who_no_sex: 'Define el sexo (M/F) en el perfil del bebé para ver las curvas de referencia OMS.',
     gd_velocity_title: 'Velocidad de crecimiento y desde el nacimiento',
     gd_since_birth: 'Cambio desde el nacimiento',
@@ -1018,7 +1020,7 @@ const DICT: Record<Locale, Record<string, string>> = {
     gd_sleep_24h: 'Sueño en últimas 24 h',
     gd_sleep_today: 'Sueño hoy (día natural)',
     gd_sleep_longest: 'Tramo más largo',
-    gd_sleep_wake: 'Ventana de vigilia media',
+    gd_sleep_wake: 'Intervalo medio entre sueños registrados (no confirma vigilia)',
     gd_sleep_episodes: 'episodios',
     gd_sleep_ongoing: 'Sesión de sueño en curso incluida',
     gd_sleep_overlap_warn: 'Registros de sueño superpuestos consolidados para evitar doble conteo.',
@@ -1063,6 +1065,8 @@ export function saveLocale(locale: Locale) {
 }
 
 export function translate(locale: Locale, key: string): string {
+  const row = FAMILY_STRINGS[key];
+  if (row) return row[locale === 'en' ? 1 : locale === 'es-ES' ? 2 : 0];
   return DICT[locale]?.[key] ?? DICT['pt-PT'][key] ?? key;
 }
 
