@@ -104,3 +104,15 @@ declare module '@v44/intelligence/integratedIntelligence.js' {
   const IntegratedIntelligence: any;
   export default IntegratedIntelligence;
 }
+declare module '@v44/family/familyEngine.js' {
+  const FamilyEngine: any;
+  export default FamilyEngine;
+}
+declare module '@v44/family/briefings.js' {
+  const FamilyBriefings: any;
+  export default FamilyBriefings;
+}
+declare module '@v44/family/contextRetrieval.js' {
+  const ContextRetrieval: any;
+  export default ContextRetrieval;
+}

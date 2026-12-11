@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.3.0-rc.1 — Family Intelligence (not deployed to production)
+
+- **Accuracy corrections to V5.2:**
+  - WHO percentiles and z-scores are labelled approximate, with a measured error bound checked against official WHO daily tables.
+  - Length can be recorded as lying or standing; the WHO 0.7 cm offset is applied only when posture is known, and velocity is not calculated across a posture change.
+  - Gaps between sleep records are no longer presented as awake time.
+  - All 28 milestones re-checked against the CDC 2022 checklists; wrong, merged and misattributed items corrected.
+- **Family hub:** overview per baby, caregiver handover with notes and read confirmation, daily/evening/weekly briefings, shared timeline, tasks, appointment preparation, 14-day calendar, sync status. PT-PT, EN and ES; Nurture Light and Orbit Dark.
+- **Sharing:** copy, share or print only on an explicit tap. Name and notes are left out unless chosen.
+- **Local questions:** fixed answers from local records with the records used. Not generative AI. Care-advice questions are declined.
+- **Safety:** family and baby isolation by id, fail-closed access, read-only accounts blocked from writing in the app, possible duplicates flagged and never removed.
+- **Storage:** coordination data uses existing `observations` records. No migration, no Edge Function change, no new service.
+- **Tests:** `test_v53_family.cjs`, `tests/browser/v53_family_smoke.mjs`, and a CI job running all four browser smoke tests in Linux Chrome.
+- Details and limitations: `docs/FAMILY_INTELLIGENCE_ARCHITECTURE.md`.
+
 ## 5.2.0-rc.1 — Growth & Development Intelligence (not deployed to production)
 
 - **P0 V5.1 Nutrition Accuracy Gate:**

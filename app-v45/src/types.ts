@@ -1,5 +1,5 @@
 export type ThemeMode = 'light' | 'dark';
-export type NavTab = 'today' | 'history' | 'analytics' | 'more';
+export type NavTab = 'today' | 'history' | 'analytics' | 'family' | 'more';
 export type RecordCategory = 'feed' | 'diaper' | 'sleep' | 'health' | 'food' | 'memory';
 export type DiaperState = 'wet' | 'dirty' | 'both' | 'unknown';
 export type FeedMethod = 'formula' | 'expressed' | 'breast' | 'mixed';
@@ -14,6 +14,7 @@ export interface BabyProfile {
   milk?: string;
   clinical?: string;
   revision?: number;
+  familyId?: string | null;
 }
 
 export interface CareRecordItem {
@@ -37,6 +38,12 @@ export interface CareRecordItem {
   caregiver?: string;
   revision?: number;
   extraPayload?: Record<string, any>;
+  length_posture?: 'recumbent' | 'standing' | null;
+  // Server-stamped (synced records only) and local sync state
+  familyId?: string | null;
+  createdBy?: string | null;
+  updatedBy?: string | null;
+  pending?: boolean;
 }
 
 export interface FamilySummary {

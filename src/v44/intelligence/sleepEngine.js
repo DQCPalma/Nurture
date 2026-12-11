@@ -3,7 +3,8 @@
  * Strictly descriptive local sleep analytics:
  * - Rolling 24-hour and calendar-day total recorded sleep (timezone & DST accurate).
  * - Daytime vs. nighttime sleep (splitting sessions across day/night boundaries).
- * - Episode counts, average duration, longest recorded sleep interval, and wake-window observations.
+ * - Episode counts, average duration, longest recorded sleep interval, and gaps between recorded sleeps.
+ *   A gap is NOT confirmed awake time: an unlogged nap looks identical (V5.3; `wakeWindows` is a legacy field name).
  * - 3/7/14/30-day trends excluding pre-birth days.
  * - Detects and merges overlapping sessions without double-counting, and supports ongoing sleep timers.
  * - Never prescribes sleep training, advises skipping feeds, or makes unsafe sleep recommendations.
@@ -133,6 +134,9 @@
     };
   }
 
+  // Gaps between recorded episodes only describe the log. They never confirm that the baby was awake.
+  const GAP_MEANING = { interpretation: 'gap_between_recorded_sleep', confirmedAwake: false };
+
   function computeWakeWindows(mergedIntervals, winStartMs, winEndMs) {
     const inside = mergedIntervals.filter((iv) => iv.endMs > winStartMs && iv.startMs < winEndMs);
     const wakes = [];
@@ -143,13 +147,14 @@
       }
     }
     if (!wakes.length) {
-      return { avgWakeMin: null, minWakeMin: null, maxWakeMin: null, count: 0 };
+      return { avgWakeMin: null, minWakeMin: null, maxWakeMin: null, count: 0, ...GAP_MEANING };
     }
     return {
       avgWakeMin: roundInt(wakes.reduce((a, b) => a + b, 0) / wakes.length),
       minWakeMin: roundInt(Math.min(...wakes)),
       maxWakeMin: roundInt(Math.max(...wakes)),
       count: wakes.length,
+      ...GAP_MEANING,
     };
   }
 
@@ -282,7 +287,7 @@
       const dStart = localMidnightUtcMs(dk, fmt);
       const dEnd = dk === todayKey ? safeNowMs : localMidnightUtcMs(addDays(dk, 1), fmt);
       const sum = isPreBirth
-        ? { episodeCount: 0, totalMin: null, dayMin: null, nightMin: null, longestEpisodeMin: null, avgEpisodeMin: null, wakeWindows: { avgWakeMin: null, minWakeMin: null, maxWakeMin: null, count: 0 }, hasOngoing: false, recordIds: [] }
+        ? { episodeCount: 0, totalMin: null, dayMin: null, nightMin: null, longestEpisodeMin: null, avgEpisodeMin: null, wakeWindows: { avgWakeMin: null, minWakeMin: null, maxWakeMin: null, count: 0, ...GAP_MEANING }, hasOngoing: false, recordIds: [] }
         : summarizeWindow(dStart, dEnd);
 
       let status = 'observed';
@@ -349,6 +354,7 @@
         avgEpisodesPerDay,
         longestStretchMin,
         avgWakeMin,
+        ...GAP_MEANING,
         deltaSleepPct,
         dailySeries: slice,
         recordIds: withData.flatMap((d) => d.recordIds),
@@ -380,6 +386,8 @@
   const api = {
     ENGINE_VERSION,
     analyzeSleep,
+    mergeIntervals,
+    time: { makeFormatter, zonedParts, addDays, localMidnightUtcMs },
   };
 
   if (typeof module !== 'undefined' && module.exports) {

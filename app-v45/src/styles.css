@@ -1143,3 +1143,39 @@ a:focus-visible, summary:focus-visible, .chip:focus-visible, .tab-btn:focus-visi
 .gd-ms-form {
   margin-top: 8px;
 }
+
+/* V5.3 Family hub */
+.fh-entry { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; cursor: pointer; color: var(--text); }
+.fh-entry svg { color: var(--accent); flex: none; }
+.fh-entry span { display: block; }
+.fh-grid { display: grid; gap: 14px; align-items: start; }
+.fh-grid > .card { margin: 0; min-width: 0; }
+@media (min-width: 1000px) { .fh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fh-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.fh-facts .ni-stat-box strong, .fh-facts .ni-stat-box span { overflow-wrap: anywhere; }
+.fh-fresh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.fh-demo-as label { display: block; font-size: 12px; color: var(--muted); }
+.fh-small { font-size: 13px; margin: 6px 0; }
+.fh-h3 { font-size: 14px; margin: 14px 0 4px; }
+.fh-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.fh-done { text-decoration: line-through; color: var(--muted); }
+.fh-plain-list { margin: 4px 0; padding-left: 18px; overflow-wrap: anywhere; }
+.fh-table-wrap { overflow-x: auto; }
+.fh-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.fh-table th { color: var(--muted); font-weight: 600; text-align: left; }
+.fh-table th, .fh-table td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border); }
+.fh-filters { margin: 8px 0; }
+.fh-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.fh-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.fh-check input { width: auto; }
+.fh-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; padding: 12px; margin: 8px 0; font: inherit; font-size: 13px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.fh-print { display: none; }
+@media print {
+  body.fh-printing #root { display: none; }
+  body.fh-printing { background: #fff; }
+  body.fh-printing .fh-print { display: block; padding: 0; color: #000; background: #fff; font-size: 11pt; }
+  .fh-print h1 { font-size: 16pt; }
+  .fh-print h2 { font-size: 12pt; margin: 12pt 0 3pt; break-after: avoid; }
+  .fh-print h3 { font-size: 11pt; margin: 6pt 0 2pt; break-after: avoid; }
+  .fh-print ul { margin: 0; }
+}

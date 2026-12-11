@@ -42,6 +42,7 @@ jobs:
           node test_v50_commercial.cjs
           node test_v51_nutrition.cjs
           node test_v52_growth_dev.cjs
+          node test_v53_family.cjs
 
   v45-postgres-rls:
     runs-on: ubuntu-latest
@@ -141,3 +142,31 @@ jobs:
         run: |
           npm install
           npm run build
+
+  browser-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the isolated synthetic preview
+        working-directory: app-v45
+        env:
+          VITE_SYNTHETIC_PREVIEW: '1'
+          VITE_SUPABASE_URL: ''
+          VITE_SUPABASE_ANON_KEY: ''
+        run: |
+          npm install
+          npm run build
+      - name: Headless Chrome smoke tests
+        env:
+          CHROME_FLAGS: --no-sandbox --disable-dev-shm-usage
+        run: |
+          set -euo pipefail
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          "$CHROME_PATH" --version
+          for t in v50_demo v51_nutrition v52_growth_dev v53_family; do
+            echo "== $t"
+            node "tests/browser/${t}_smoke.mjs"
+          done

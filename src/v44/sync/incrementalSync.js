@@ -439,6 +439,13 @@
       emitChange();
     }
 
+    /** Records with a local change not yet acknowledged by the server. Quarantined legacy device wipes are excluded. */
+    function getPendingRecordKeys() {
+      return [...new Set(outbox
+        .filter((op) => op.action !== 'delete' || !String(op.idempotencyKey).startsWith('wipe-'))
+        .map((op) => recordKey(op.collection, op.recordId)))];
+    }
+
     function getSnapshot() {
       return {
         namespace,
@@ -472,6 +479,7 @@
       getConflicts,
       resolveConflict,
       getSnapshot,
+      getPendingRecordKeys,
       setStatus(next) {
         status = next;
         emitChange();

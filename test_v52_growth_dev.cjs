@@ -22,8 +22,8 @@ async function run() {
   }
 
   // ---------- Version ----------
-  await test('V5.2.0-rc.1 version metadata', async () => {
-    assert.equal(Version.APP_VERSION, '5.2.0-rc.1');
+  await test('Version metadata (current release candidate)', async () => {
+    assert.equal(Version.APP_VERSION, '5.3.0-rc.1');
     assert.ok(Array.isArray(Version.WHATS_NEW) && Version.WHATS_NEW.length >= 4);
   });
 

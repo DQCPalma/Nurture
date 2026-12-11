@@ -51,6 +51,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
   const [weightText, setWeightText] = useState('');
   const [lengthText, setLengthText] = useState('');
   const [headText, setHeadText] = useState('');
+  const [posture, setPosture] = useState<'' | 'recumbent' | 'standing'>('');
   const [tempText, setTempText] = useState('');
   const [titleText, setTitleText] = useState('');
   const [noteText, setNoteText] = useState('');
@@ -62,6 +63,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     if (!open) return;
     setError('');
     setClearSleepTimerOnSave(false);
+    setPosture(editingRecord?.length_posture || '');
     if (editingRecord) {
       setKind(editingRecord.type as SheetKind);
       setShowMoreKinds(['growth', 'health', 'food', 'memory', 'appointment', 'observation'].includes(editingRecord.type));
@@ -166,7 +168,9 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
           temperature: kind === 'health' ? tempVal : undefined,
           title: kind === 'health' || kind === 'appointment' ? titleText.trim() : undefined,
           note: noteText.trim(),
-          extraPayload: editingRecord?.extraPayload,
+          extraPayload: kind === 'growth'
+            ? { ...editingRecord?.extraPayload, length_posture: lengthVal !== null && posture ? posture : null }
+            : editingRecord?.extraPayload,
         },
         editingRecord?.id,
         { clearSleepTimer: kind === 'sleep' && clearSleepTimerOnSave }
@@ -338,6 +342,16 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                   <input id="ql-h" type="number" step="0.1" min={20} max={70} value={headText} onChange={(e) => setHeadText(e.target.value)} />
                 </div>
               </div>
+              {lengthText.trim() !== '' && (
+                <div className="field">
+                  <label htmlFor="ql-posture">{t('fh_posture')}</label>
+                  <select id="ql-posture" value={posture} onChange={(e) => setPosture(e.target.value as '' | 'recumbent' | 'standing')}>
+                    <option value="">{t('fh_posture_unknown')}</option>
+                    <option value="recumbent">{t('fh_posture_recumbent')}</option>
+                    <option value="standing">{t('fh_posture_standing')}</option>
+                  </select>
+                </div>
+              )}
             </>
           )}
 
