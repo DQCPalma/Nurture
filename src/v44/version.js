@@ -1,15 +1,21 @@
-/* Nurture V5.3 — Centralized Version, Storage Metadata & What's New */
+/* Nurture V5.4.1 — Centralized Version, Storage Metadata & What's New */
 (function (root) {
   'use strict';
 
   const api = {
     APP_NAME: 'Nurture',
-    APP_VERSION: '5.3.0-rc.1',
-    RELEASE_DATE: '2026-12-11',
+    APP_VERSION: '5.4.1-rc.1',
+    RELEASE_DATE: '2026-12-12',
     CANONICAL_IDB_NAME: 'nurture-universal-local',
     LEGACY_IDB_NAMES: ['nurture-v45-local', 'nurture-v46-local'],
     LEGACY_STORAGE_KEY: 'francisco-care-v1',
     WHATS_NEW: [
+      {
+        id: 'v54-reliability',
+        'pt-PT': 'Mais fiável: totais iguais em todos os ecrãs, tarefas e notas preservadas mesmo com versões antigas da app.',
+        en: 'More reliable: the same totals on every screen, and tasks and notes kept even when edited in older app versions.',
+        'es-ES': 'Más fiable: los mismos totales en todas las pantallas y tareas y notas conservadas aunque se editen en versiones antiguas.',
+      },
       {
         id: 'family-hub',
         'pt-PT': 'Área Família: resumo por bebé, linha do tempo partilhada e estado real da sincronização.',

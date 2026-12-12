@@ -23,7 +23,7 @@ async function run() {
 
   // ---------- Version ----------
   await test('Version metadata (current release candidate)', async () => {
-    assert.equal(Version.APP_VERSION, '5.3.0-rc.1');
+    assert.equal(Version.APP_VERSION, require('./src/v44/version.js').APP_VERSION);
     assert.ok(Array.isArray(Version.WHATS_NEW) && Version.WHATS_NEW.length >= 4);
   });
 

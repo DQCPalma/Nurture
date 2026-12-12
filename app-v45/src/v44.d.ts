@@ -116,3 +116,7 @@ declare module '@v44/family/contextRetrieval.js' {
   const ContextRetrieval: any;
   export default ContextRetrieval;
 }
+declare module '@v44/sync/recordMapping.js' {
+  const RecordMapping: any;
+  export default RecordMapping;
+}

@@ -14,9 +14,10 @@
   const V44 = root.NurtureV44 || {};
   const SleepEngine = req ? require('../intelligence/sleepEngine.js') : V44.SleepEngine;
   const NutritionEngine = req ? require('../intelligence/nutritionEngine.js') : V44.NutritionEngine;
+  const DiaperEngine = req ? require('../intelligence/diaperEngine.js') : V44.DiaperEngine;
   const T = SleepEngine.time;
 
-  const ENGINE_VERSION = '5.3.0';
+  const ENGINE_VERSION = '5.4.0';
   const H = 3600000;
   const D = 24 * H;
   const STALE_AFTER_MS = 15 * 60000;
@@ -31,16 +32,26 @@
   const byTimeDesc = (a, b) => b.ms - a.ms || (a.id < b.id ? 1 : -1);
 
   // ---------- Access and isolation ----------
+  const ROLES = ['owner', 'admin', 'caregiver', 'viewer'];
+  const WRITE_ROLES = ['owner', 'admin', 'caregiver'];
+  /**
+   * Fails closed. An account scope needs a known role and a membership that is either confirmed by the server in
+   * this session (`active`) or remembered from the last confirmation (`cached`, e.g. offline). Anything else,
+   * including an unknown role or status, is denied. The server enforces the same rules on every request.
+   */
   function resolveAccess(scope) {
     const s = scope || {};
-    const deny = (reason) => ({ canRead: false, canWrite: false, reason });
+    const deny = (reason) => ({ canRead: false, canWrite: false, reason, confirmed: false });
     if (s.status === 'revoked') return deny('revoked');
-    if (s.mode === 'local' || s.mode === 'demo') return { canRead: true, canWrite: true, reason: null };
+    if (s.mode === 'local' || s.mode === 'demo') return { canRead: true, canWrite: true, reason: null, confirmed: true };
     if (s.mode !== 'account') return deny('no_scope');
     if (!s.userId || !s.familyId) return deny('signed_out');
     if (s.namespace !== `acct:${s.userId}:fam:${s.familyId}`) return deny('namespace_mismatch');
-    if (s.role === 'viewer') return { canRead: true, canWrite: false, reason: 'viewer' };
-    return { canRead: true, canWrite: true, reason: null };
+    if (!ROLES.includes(s.role)) return deny('unknown_role');
+    if (s.status !== 'active' && s.status !== 'cached') return deny('unknown_membership');
+    const confirmed = s.status === 'active';
+    if (!WRITE_ROLES.includes(s.role)) return { canRead: true, canWrite: false, reason: 'viewer', confirmed };
+    return { canRead: true, canWrite: true, reason: confirmed ? null : 'membership_unconfirmed', confirmed };
   }
 
   /** Returns only babies/records that belong to this scope; counts what was excluded instead of hiding it. */
@@ -103,10 +114,57 @@
   }
 
   // ---------- Coordination records ----------
-  function readCoord(r) {
-    const c = r && r.extraPayload && r.extraPayload.coord;
-    return c && typeof c === 'object' && COORD_KINDS.includes(c.kind) ? c : null;
+  // The same data is kept twice: in the JSON payload, and as a short prefix of the note. Clients older than V5.4
+  // rebuild the JSON payload when a record is edited, but they always keep the note, so the prefix survives.
+  const MARKER = /^\[nurture:(handover|handover_ack|task|task_state)((?: [a-z]+=[^\s\]]+)*)\]\s?/;
+  const REF = /^[A-Za-z0-9_-]{1,64}$/;
+
+  /** Returns a clean coord object, or null when anything is malformed (the record is then an ordinary note). */
+  function validateCoord(c) {
+    if (!c || typeof c !== 'object' || !COORD_KINDS.includes(c.kind)) return null;
+    const out = { v: 1, kind: c.kind };
+    if (c.kind === 'handover_ack' || c.kind === 'task_state') {
+      if (typeof c.ref !== 'string' || !REF.test(c.ref)) return null;
+      out.ref = c.ref;
+    }
+    if (c.kind === 'task_state') {
+      if (c.done !== true && c.done !== false) return null;
+      out.done = c.done;
+    }
+    if (c.kind === 'task') {
+      if (c.due != null && c.due !== '' && ms(c.due) === null) return null;
+      out.due = c.due ? new Date(ms(c.due)).toISOString() : null;
+      out.category = TASK_CATEGORIES.includes(c.category) ? c.category : 'other';
+    }
+    return out;
   }
+  function encodeMarker(c) {
+    const parts = [`nurture:${c.kind}`];
+    if (c.ref) parts.push(`ref=${c.ref}`);
+    if (c.due) parts.push(`due=${c.due}`);
+    if (c.category) parts.push(`cat=${c.category}`);
+    if (c.kind === 'task_state') parts.push(`done=${c.done ? 1 : 0}`);
+    return `[${parts.join(' ')}] `;
+  }
+  function parseMarker(note) {
+    const m = MARKER.exec(String(note || ''));
+    if (!m) return null;
+    const kv = {};
+    for (const part of m[2].trim().split(' ').filter(Boolean)) {
+      const i = part.indexOf('=');
+      kv[part.slice(0, i)] = part.slice(i + 1);
+    }
+    return validateCoord({
+      kind: m[1], ref: kv.ref, due: kv.due || null, category: kv.cat,
+      done: kv.done === '1' ? true : kv.done === '0' ? false : undefined,
+    });
+  }
+  function readCoord(r) {
+    if (!r) return null;
+    return validateCoord(r.extraPayload && r.extraPayload.coord) || parseMarker(r.note);
+  }
+  /** The note as a person wrote it, without the coordination prefix. */
+  const noteText = (note) => String(note || '').replace(MARKER, '');
   const isMilestone = (r) => /^\[milestone:/i.test(String(r.note || '')) || Boolean(r.extraPayload && r.extraPayload.milestoneId);
   const isCaregiverNote = (r) => r.type === 'observation' && !readCoord(r) && !isMilestone(r);
 
@@ -118,9 +176,12 @@
   function coordRecord(scope, babyId, at, note, coord) {
     if (!resolveAccess(scope).canWrite) throw new Error('write_not_permitted');
     if (!babyId) throw new Error('baby_required');
+    const clean = validateCoord(coord);
+    if (!clean) throw new Error('invalid_coordination');
     return {
-      collection: 'observations', babyId, type: 'observation', at: new Date(nowOf(at)).toISOString(), note,
-      extraPayload: { coord: { v: 1, ...coord } },
+      collection: 'observations', babyId, type: 'observation', at: new Date(nowOf(at)).toISOString(),
+      note: encodeMarker(clean) + noteText(note),
+      extraPayload: { coord: clean },
     };
   }
   const build = {
@@ -141,7 +202,7 @@
     const linked = new Map();
     for (const r of records) {
       const c = readCoord(r);
-      if (!c || !c.ref) continue;
+      if (!c || !c.ref) continue; // validateCoord only gives `ref` to acknowledgements and task states
       const key = `${c.kind}:${r.babyId}:${c.ref}`;
       if (!linked.has(key)) linked.set(key, []);
       linked.get(key).push(r);
@@ -151,14 +212,15 @@
     for (const r of records) {
       const c = readCoord(r);
       if (!c) continue;
-      const base = { id: r.id, babyId: r.babyId, at: r.at, ms: r.ms, text: r.note || '', by: attribute(r), pending: Boolean(r.pending), record: r };
+      const base = { id: r.id, babyId: r.babyId, at: r.at, ms: r.ms, text: noteText(r.note), by: attribute(r), pending: Boolean(r.pending), record: r };
       if (c.kind === 'handover') {
         const acks = (linked.get(`handover_ack:${r.babyId}:${r.id}`) || [])
           .map((a) => ({ id: a.id, at: a.at, ms: a.ms, by: attribute(a), pending: Boolean(a.pending) }))
           .sort((a, b) => a.ms - b.ms);
         handovers.push({ ...base, acknowledgements: acks });
       } else if (c.kind === 'task') {
-        const events = (linked.get(`task_state:${r.babyId}:${r.id}`) || []).slice().sort(byTimeDesc);
+        // State events recorded before the task itself are ignored.
+        const events = (linked.get(`task_state:${r.babyId}:${r.id}`) || []).filter((e) => e.ms >= r.ms).sort(byTimeDesc);
         const last = events[0] || null;
         const done = Boolean(last && readCoord(last).done);
         tasks.push({
@@ -172,9 +234,11 @@
   }
 
   // ---------- Aggregation ----------
-  const hasDiaper = (r) => r.type === 'diaper' || (r.type === 'feed' && Boolean(r.diaper) && r.diaper !== 'unknown');
-  const isWet = (r) => r.diaper === 'wet' || r.diaper === 'both';
-  const isDirty = (r) => r.diaper === 'dirty' || r.diaper === 'both';
+  // Same classification as the diaper dashboard (including legacy pee/poo fields), so totals always agree.
+  const diaperState = (r) => ((r.type === 'diaper' || r.type === 'feed') ? DiaperEngine.normalizeDiaperState(r) : null);
+  const hasDiaper = (r) => diaperState(r) !== null;
+  const isWet = (r) => diaperState(r) === 'wet' || diaperState(r) === 'both';
+  const isDirty = (r) => diaperState(r) === 'dirty' || diaperState(r) === 'both';
 
   function sleepIntervals(records, nowMs, activeSleepStartIso) {
     const list = [];
@@ -188,7 +252,10 @@
     return list;
   }
 
-  /** Totals for one baby in [start, end). `null` means "nothing recorded", never zero. */
+  /**
+   * Totals for one baby in [start, end). `null` means "nothing recorded", never zero.
+   * Rolling windows are called as (now − span, now], the convention of the nutrition, sleep and diaper dashboards.
+   */
   function aggregate(records, startMs, endMs, opts) {
     const o = opts || {};
     const win = records.filter((r) => r.ms >= startMs && r.ms < endMs && !readCoord(r) && r.type !== 'appointment');
@@ -258,7 +325,9 @@
     if (scope.mode === 'local') return out('local_only');
     if (s.conflictCount > 0) return out('conflict');
     if (s.online === false || s.status === 'offline') return out('offline');
-    if (s.pendingCount > 0) return out('pending');
+    if (s.pendingCount > 0 || s.status === 'partial') return out('pending');
+    if (s.status === 'error') return out('stale');
+    if (!resolveAccess(scope).confirmed) return out('access_unconfirmed');
     if (last === null) return out('never_synced');
     if (n - last > STALE_AFTER_MS) return out('stale');
     return out('synced');
@@ -318,7 +387,7 @@
         baby,
         age: NutritionEngine.computeBabyAgeInfo(baby, nowMs),
         latest: latestFor(own, nowMs),
-        rolling24h: aggregate(own, nowMs - D, nowMs + 1, opt),
+        rolling24h: aggregate(own, nowMs - D + 1, nowMs + 1, opt),
         today: aggregate(own, days.startOf(0), nowMs + 1, opt),
         // The seven complete calendar days before today.
         week: aggregate(own, days.startOf(-7), days.startOf(0), opt),
@@ -358,7 +427,7 @@
     const own = data.records.filter((r) => r.babyId === baby.id);
     const attribute = createAttributor(scope, data.records, cfg.members);
     const withBy = (r) => (r ? { record: r, by: attribute(r) } : null);
-    const startMs = nowMs - hours * H;
+    const startMs = nowMs - hours * H + 1;
     const activeSleepStartIso = (cfg.sleepTimers || {})[baby.id] || null;
     const latest = latestFor(own, nowMs);
     const feeds = own.filter((r) => r.type === 'feed' && r.ms <= nowMs).slice(0, 5);
@@ -398,8 +467,8 @@
   }
 
   const api = {
-    ENGINE_VERSION, STALE_AFTER_MS, TASK_CATEGORIES,
-    resolveAccess, scopeData, readCoord, isMilestone, isCaregiverNote, build, readCoordination,
+    ENGINE_VERSION, STALE_AFTER_MS, TASK_CATEGORIES, ROLES,
+    resolveAccess, scopeData, readCoord, validateCoord, parseMarker, noteText, isMilestone, isCaregiverNote, build, readCoordination,
     aggregate, findPossibleDuplicates, dayBounds, computeFreshness, analyzeFamily, buildHandover,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

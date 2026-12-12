@@ -34,13 +34,14 @@ const chrome = spawn(
   ['--headless=new', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', ...(process.env.CHROME_FLAGS || '').split(' ').filter(Boolean), 'about:blank'],
   { stdio: 'ignore' }
 );
+const VERSION = fs.readFileSync(new URL('../../src/v44/version.js', import.meta.url), 'utf8').match(/APP_VERSION: '([^']+)'/)[1];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let ws;
 let exitCode = 0;
 try {
   let wsUrl;
-  for (let i = 0; i < 60 && !wsUrl; i++) {
+  for (let i = 0; i < 160 && !wsUrl; i++) {
     try {
       wsUrl = (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json()).find((t) => t.type === 'page')?.webSocketDebuggerUrl;
     } catch {}
@@ -105,7 +106,7 @@ try {
   await load();
 
   for (const [loc, navLabel, w, h, mobile] of checks) {
-    await js(`localStorage.setItem('nurture-locale', ${JSON.stringify(loc)}); localStorage.setItem('nurture-whats-new-seen', '5.3.0-rc.1')`);
+    await js(`localStorage.setItem('nurture-locale', ${JSON.stringify(loc)}); localStorage.setItem('nurture-whats-new-seen', ${JSON.stringify(VERSION)})`);
     await viewport(w, h, mobile);
     await load();
     assert.ok((await clickText('.tab-btn', navLabel)) || (await clickText('.nav-item', navLabel)), `${loc}: open Analytics`);

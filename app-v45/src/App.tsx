@@ -10,8 +10,11 @@ import type { BabyProfile, CareRecordItem, ConflictItem, FamilySummary, FeedMeth
 import { detectLocale, saveLocale, translate, type Locale } from './lib/i18n';
 import { AccountLifecycle, PushControls, VersionCard, WhatsNewDialog } from './components/V50Commercial';
 import { NutritionDashboard } from './components/NutritionDashboard';
-import { FamilyHub } from './components/FamilyHub';
-import { GrowthDevelopmentHub } from './components/GrowthDevelopmentHub';
+const FamilyHub = React.lazy(() => import('./components/FamilyHub').then((m) => ({ default: m.FamilyHub })));
+import RecordMapping from '@v44/sync/recordMapping.js';
+import FamilyEngine from '@v44/family/familyEngine.js';
+// The two large hubs load on first use; the service worker precaches their chunks for offline use.
+const GrowthDevelopmentHub = React.lazy(() => import('./components/GrowthDevelopmentHub').then((m) => ({ default: m.GrowthDevelopmentHub })));
 import MilestonesRegistry from '@v44/intelligence/milestonesRegistry.js';
 import {
   buildDailySeries,
@@ -49,83 +52,14 @@ import {
 import { QuickLogSheet } from './components/QuickLogSheet';
 import { ParityTools } from './components/ParityTools';
 
-// The server keeps only the nested `payload`, so structured extras are read back from there after a sync.
-function readExtra(p: any, nested: any): Record<string, any> | undefined {
-  const own = nested.extraPayload || p.extraPayload;
-  const out: Record<string, any> = own && typeof own === 'object' ? { ...own } : {};
-  for (const k of ['coord', 'milestoneId', 'length_posture']) if (nested[k] != null && out[k] == null) out[k] = nested[k];
-  return Object.keys(out).length ? out : undefined;
-}
+// Release gate (V5.4.1). Off unless the build sets VITE_SHARED_COORDINATION=1, because a client older than 5.4 that
+// edits a shared note or task and deletes its [nurture:…] prefix turns it into a plain note.
+const SHARED_COORDINATION_ENABLED = import.meta.env.VITE_SHARED_COORDINATION === '1';
 
-function mapEngineRecords(engine: any): { babies: BabyProfile[]; records: CareRecordItem[] } {
-  const rawBabies = engine.getActiveRecords('babies') || [];
-  const babies: BabyProfile[] = rawBabies.map((b: any) => ({
-    id: b.recordId,
-    name: b.payload?.name || 'Bebé',
-    birth: b.payload?.birth_raw || b.payload?.birth_at || '',
-    sex: (b.payload?.sex || 'X') as 'M' | 'F' | 'X',
-    gestation: b.payload?.gestation || b.payload?.gestation_weeks || '',
-    feeding: (b.payload?.feeding_mode || 'mixed') as FeedMethod,
-    milk: b.payload?.milk_label || '',
-    clinical: b.payload?.clinical_plan || '',
-    revision: b.revision,
-    familyId: b.payload?.family_id || null,
-  }));
-  const pending = new Set<string>(engine.getPendingRecordKeys?.() || []);
+const mapEngineRecords = (engine: any): { babies: BabyProfile[]; records: CareRecordItem[] } => RecordMapping.mapEngineRecords(engine);
 
-  const records: CareRecordItem[] = [];
-  for (const col of ['care_records', 'growth_measurements', 'appointments', 'observations'] as const) {
-    for (const r of engine.getActiveRecords(col) || []) {
-      const p = r.payload || {};
-      const nested = p.payload && typeof p.payload === 'object' ? p.payload : p;
-      const type =
-        col === 'growth_measurements'
-          ? 'growth'
-          : col === 'appointments'
-            ? 'appointment'
-            : col === 'observations'
-              ? 'observation'
-              : p.record_type || nested.type || 'feed';
-      const at =
-        p.recorded_at ||
-        p.recorded_at_raw ||
-        p.measured_at ||
-        p.measured_at_raw ||
-        p.scheduled_at ||
-        p.scheduled_at_raw ||
-        p.observed_at ||
-        p.observed_at_raw ||
-        nested.at ||
-        '';
-      records.push({
-        id: r.recordId,
-        collection: col,
-        babyId: p.baby_id || nested.babyId || '',
-        type,
-        at,
-        method: nested.method,
-        ml: nested.ml ?? null,
-        minutes: nested.minutes ?? null,
-        diaper: nested.diaper ?? null,
-        weight_g: p.weight_g ?? nested.weight_g ?? null,
-        length_cm: p.length_cm ?? nested.length_cm ?? null,
-        head_cm: p.head_cm ?? nested.head_cm ?? null,
-        temperature: nested.temperature ?? null,
-        title: p.title ?? nested.title,
-        note: p.note ?? nested.note,
-        caregiver: nested.caregiver || p.caregiver || '',
-        revision: r.revision,
-        extraPayload: readExtra(p, nested),
-        length_posture: nested.length_posture ?? p.length_posture ?? null,
-        familyId: p.family_id || null,
-        createdBy: p.created_by || null,
-        updatedBy: p.updated_by || null,
-        pending: pending.has(`${col}:${r.recordId}`),
-      });
-    }
-  }
-  records.sort((a, b) => (a.at < b.at ? 1 : -1));
-  return { babies, records };
+function HubLoading({ label }: { label: string }) {
+  return <section className="card" role="status" aria-live="polite"><p className="muted" style={{ margin: 0 }}>{label}</p></section>;
 }
 
 function recordIcon(type: CareRecordItem['type']) {
@@ -183,6 +117,8 @@ export function App() {
   const [userEmail, setUserEmail] = useState('');
   const [families, setFamilies] = useState<FamilySummary[]>([]);
   const [selectedFamilyId, setSelectedFamilyId] = useState<string | null>(null);
+  // true only after the server listed this account's memberships in this session
+  const [membershipConfirmed, setMembershipConfirmed] = useState(false);
   const [needsRecoveryPassword, setNeedsRecoveryPassword] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [email, setEmail] = useState('');
@@ -445,6 +381,8 @@ export function App() {
           const list = await cloud.listMyFamilies();
           if (cancelled) return;
           setFamilies(list);
+          setMembershipConfirmed(true);
+          persistence.writeMeta(`memberships:${uid}`, list).catch(() => {});
           const savedFam = await cloud.getSelectedFamily(uid);
           if (savedFam && list.some((f: FamilySummary) => f.family_id === savedFam)) {
             setSelectedFamilyId(savedFam);
@@ -456,8 +394,13 @@ export function App() {
             setNav('more');
           }
         } catch {
+          // Offline or server unreachable: use the memberships remembered from the last confirmation, marked as such.
+          const cached = await persistence.readMeta(`memberships:${uid}`).catch(() => null);
           const savedFam = await cloud.getSelectedFamily(uid);
-          if (!cancelled && savedFam) setSelectedFamilyId(savedFam);
+          if (cancelled) return;
+          setFamilies(Array.isArray(cached) ? cached : []);
+          setMembershipConfirmed(false);
+          if (savedFam && Array.isArray(cached) && cached.some((f: FamilySummary) => f.family_id === savedFam)) setSelectedFamilyId(savedFam);
         }
       }
     })().catch(() => {});
@@ -495,21 +438,7 @@ export function App() {
             collection: r.collection,
             record_id: r.id,
             record_revision: 1,
-            payload: {
-              baby_id: r.babyId,
-              record_type: r.type,
-              recorded_at: r.at,
-              recorded_at_raw: r.at,
-              measured_at: r.collection === 'growth_measurements' ? r.at : undefined,
-              measured_at_raw: r.collection === 'growth_measurements' ? r.at : undefined,
-              weight_g: r.weight_g,
-              length_cm: r.length_cm,
-              head_cm: r.head_cm,
-              note: r.note || '',
-              title: r.title,
-              extraPayload: r.extraPayload,
-              payload: { ...(r.extraPayload || {}), method: r.method, ml: r.ml, minutes: r.minutes, diaper: r.diaper, title: r.title, caregiver: r.caregiver, note: r.note || '' },
-            },
+            payload: RecordMapping.buildRecordPayload(r, r.caregiver),
           })),
         ];
         syncEngine.applyRemoteEvents(events, seq);
@@ -547,12 +476,16 @@ export function App() {
     const handle = cloud.attachAutoSync(syncEngine, selectedFamilyId, {
       intervalMs: 30000,
       syncImmediately: true,
-      onSync: () => {
+      onSync: (out: any) => {
         if (scopeGenRef.current === gen) {
           setSessionExpired(false);
-          const at = new Date().toISOString();
-          setLastSyncedAt(at);
-          persistence.writeMeta(`last_sync:${activeNamespace}`, { at }).catch(() => {});
+          // Only a sync that sent everything and pulled to the end counts as current.
+          const complete = out?.pushRes && !out.pushRes.skippedBusy && out.pushRes.remaining === 0 && !out.pushRes.conflicts;
+          if (complete) {
+            const at = new Date().toISOString();
+            setLastSyncedAt(at);
+            persistence.writeMeta(`last_sync:${activeNamespace}`, { at }).catch(() => {});
+          }
           syncUiFromEngine();
         }
       },
@@ -565,6 +498,12 @@ export function App() {
           handle.stop();
           await syncEngine.purgeNamespaceCache().catch(() => {});
           await persistence.writeMeta(`last_sync:${activeNamespace}`, null).catch(() => {});
+          const revoked = selectedFamilyId;
+          setFamilies((prev) => {
+            const next = prev.filter((f) => f.family_id !== revoked);
+            if (userId) persistence.writeMeta(`memberships:${userId}`, next).catch(() => {});
+            return next;
+          });
           setSelectedFamilyId(null);
           if (userId) await cloud.setSelectedFamily(null, userId).catch(() => {});
           setCloudMessage(t('family_revoked'));
@@ -586,8 +525,8 @@ export function App() {
     familyId: demoMode ? null : selectedFamilyId,
     userId: demoMode ? null : userId,
     role: demoMode ? 'caregiver' : families.find((f) => f.family_id === selectedFamilyId)?.role || null,
-    status: 'active',
-  }), [activeNamespace, demoMode, userId, selectedFamilyId, families]);
+    status: membershipConfirmed ? 'active' : 'cached',
+  }), [activeNamespace, demoMode, userId, selectedFamilyId, families, membershipConfirmed]);
 
   const activeBaby = useMemo(() => babies.find((b) => b.id === activeBabyId) || babies[0] || null, [babies, activeBabyId]);
   const babyRecords = useMemo(() => (activeBaby ? records.filter((r) => r.babyId === activeBaby.id) : []), [records, activeBaby]);
@@ -621,7 +560,7 @@ export function App() {
     e.preventDefault();
     const clean = newBabyName.trim();
     if (!clean) return;
-    if (familyScope.role === 'viewer') {
+    if (!FamilyEngine.resolveAccess(familyScope).canWrite) {
       showToast(t('fh_read_only'));
       return;
     }
@@ -644,10 +583,10 @@ export function App() {
       setNewBabyName('');
       setNewBabyGest('');
       setShowAddBaby(false);
-      showToast(`Perfil de ${clean} criado.`);
+      showToast(t('ui_profile_created').replace('{name}', clean));
       if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
     } catch {
-      showToast('Erro ao guardar perfil neste dispositivo.');
+      showToast(t('ui_profile_failed'));
     }
   }
 
@@ -657,40 +596,10 @@ export function App() {
     opts?: { clearSleepTimer?: boolean }
   ) {
     const startGen = scopeGenRef.current;
-    if (familyScope.role === 'viewer') throw new Error(t('fh_read_only'));
+    if (!FamilyEngine.resolveAccess(familyScope).canWrite) throw new Error(t('fh_read_only'));
     const id = existingId || makeUuid();
     const caregiverName = userEmail ? userEmail.split('@')[0] : demoMode ? demoCaregiver : 'Este dispositivo';
-    const extra = rec.extraPayload && typeof rec.extraPayload === 'object' ? rec.extraPayload : {};
-    const payload: any = {
-      ...extra,
-      baby_id: rec.babyId,
-      record_type: rec.type,
-      recorded_at: rec.at,
-      recorded_at_raw: rec.at,
-      measured_at: rec.collection === 'growth_measurements' ? rec.at : undefined,
-      measured_at_raw: rec.collection === 'growth_measurements' ? rec.at : undefined,
-      scheduled_at: rec.collection === 'appointments' ? rec.at : undefined,
-      scheduled_at_raw: rec.collection === 'appointments' ? rec.at : undefined,
-      observed_at: rec.collection === 'observations' ? rec.at : undefined,
-      observed_at_raw: rec.collection === 'observations' ? rec.at : undefined,
-      weight_g: rec.weight_g,
-      length_cm: rec.length_cm,
-      head_cm: rec.head_cm,
-      title: rec.title || '',
-      note: rec.note || '',
-      extraPayload: Object.keys(extra).length ? extra : undefined,
-      payload: {
-        ...extra,
-        method: rec.method,
-        ml: rec.ml,
-        minutes: rec.minutes,
-        diaper: rec.diaper,
-        temperature: rec.temperature,
-        title: rec.title,
-        note: rec.note || '',
-        caregiver: caregiverName,
-      },
-    };
+    const payload = RecordMapping.buildRecordPayload(rec, caregiverName);
     if (scopeGenRef.current !== startGen) {
       throw new Error('O contexto da família mudou; guarda novamente no perfil ativo.');
     }
@@ -708,12 +617,12 @@ export function App() {
       setSleepTimers(next);
       await persistence.writeMeta(`sleep_timers:${activeNamespace}`, next).catch(() => {});
     }
-    showToast(existingId ? 'Registo atualizado.' : 'Registo guardado.');
+    showToast(existingId ? t('ui_rec_updated') : t('ui_rec_saved'));
     if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
   }
 
   async function handleDeleteRecord(item: CareRecordItem) {
-    if (familyScope.role === 'viewer') {
+    if (!FamilyEngine.resolveAccess(familyScope).canWrite) {
       showToast(t('fh_read_only'));
       return;
     }
@@ -727,10 +636,10 @@ export function App() {
         deletedAt: new Date().toISOString(),
         idempotencyKey: `del-${activeNamespace}-${item.id}-${Date.now()}`,
       });
-      showToast('Registo removido.', item);
+      showToast(t('ui_rec_removed'), item);
       if (autoSyncRef.current) autoSyncRef.current.syncOnce().catch(() => {});
     } catch {
-      showToast('Não foi possível remover o registo.');
+      showToast(t('ui_rec_remove_failed'));
     }
   }
 
@@ -740,11 +649,11 @@ export function App() {
       (expectedGen !== undefined && scopeGenRef.current !== expectedGen) ||
       (expectedNs !== undefined && activeNamespace !== expectedNs)
     ) {
-      showToast('O perfil ou família mudou; reposição cancelada por segurança.');
+      showToast(t('ui_rec_restore_cancelled'));
       return;
     }
     await handleSaveRecord(item, item.id);
-    showToast('Registo restaurado.');
+    showToast(t('ui_rec_restored'));
   }
 
   function startSleepTimer() {
@@ -752,7 +661,7 @@ export function App() {
     const next = { ...sleepTimers, [activeBaby.id]: new Date().toISOString() };
     setSleepTimers(next);
     persistence.writeMeta(`sleep_timers:${activeNamespace}`, next).catch(() => {});
-    showToast('Cronómetro de sono iniciado.');
+    showToast(t('ui_sleep_started'));
   }
 
   async function handleImportAuthorizedLegacyPlan(preview: any): Promise<any> {
@@ -959,6 +868,8 @@ export function App() {
           setAcceptCode('');
           const listAfter = await cloud.listMyFamilies();
           setFamilies(listAfter);
+          setMembershipConfirmed(true);
+          if (userId) persistence.writeMeta(`memberships:${userId}`, listAfter).catch(() => {});
           setSelectedFamilyId(joined.family_id);
           await cloud.setSelectedFamily(joined.family_id, uid);
           setCloudMessage(t('auth_invite_joined'));
@@ -970,6 +881,8 @@ export function App() {
 
       const list = await cloud.listMyFamilies();
       setFamilies(list);
+      setMembershipConfirmed(true);
+      if (userId) persistence.writeMeta(`memberships:${userId}`, list).catch(() => {});
       if (list.length > 0) {
         const savedFam = await cloud.getSelectedFamily(uid);
         const chosen = savedFam && list.some((f: FamilySummary) => f.family_id === savedFam) ? savedFam : list[0].family_id;
@@ -1011,6 +924,7 @@ export function App() {
     setUserId(null);
     setUserEmail('');
     setFamilies([]);
+    setMembershipConfirmed(false);
     setSelectedFamilyId(null);
     setAuthorizeTransfer(false);
     setCloudMessage(t('auth_signed_out'));
@@ -1037,7 +951,7 @@ export function App() {
         collection: r.collection,
         recordId: r.id,
         action: 'upsert',
-        payload: { baby_id: r.babyId, record_type: r.type, recorded_at: r.at, recorded_at_raw: r.at, weight_g: r.weight_g, length_cm: r.length_cm, head_cm: r.head_cm, note: r.note || '', payload: { method: r.method, ml: r.ml, minutes: r.minutes, diaper: r.diaper, note: r.note || '' } },
+        payload: RecordMapping.buildRecordPayload(r, r.caregiver),
         idempotencyKey: `xfer-rec-${activeNamespace}-${r.id}`,
       });
       count++;
@@ -1063,7 +977,7 @@ export function App() {
   return (
     <div className="app-layout">
       {/* Desktop Sidebar */}
-      <aside className="sidebar" aria-label="Navegação principal">
+      <aside className="sidebar" aria-label={t('ui_nav_main')}>
         <div className="brand">
           <div className="brand-mark">N</div>
           <span className="brand-name">Nurture</span>
@@ -1156,7 +1070,7 @@ export function App() {
           <>
             {/* Multi-baby switcher */}
             {babies.length > 1 && (
-              <div className="baby-pills" role="tablist" aria-label="Selecionar bebé">
+              <div className="baby-pills" role="tablist" aria-label={t('ui_select_baby')}>
                 {babies.map((b) => (
                   <button
                     key={b.id}
@@ -1176,12 +1090,12 @@ export function App() {
             {conflicts.length > 0 && (
               <section className="card" role="alert">
                 <div className="card-head">
-                  <h2 className="card-title">Alteração simultânea detetada</h2>
+                  <h2 className="card-title">{t('ui_conflict_title')}</h2>
                   <button type="button" className="btn" onClick={() => syncEngine.resolveConflict(0, 'accept-server')}>
-                    Manter versão da família
+                    {t('ui_conflict_keep')}
                   </button>
                 </div>
-                <p className="muted" style={{ margin: 0 }}>Outro cuidador atualizou o mesmo registo ao mesmo tempo.</p>
+                <p className="muted" style={{ margin: 0 }}>{t('ui_conflict_body')}</p>
               </section>
             )}
 
@@ -1198,7 +1112,7 @@ export function App() {
                     <button
                       type="button"
                       className="btn ghost"
-                      aria-label="Alternar tema"
+                      aria-label={t('ui_toggle_theme')}
                       onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
                     >
                       {theme === 'light' ? <IconMoon size={18} /> : <IconSun size={18} />}
@@ -1295,10 +1209,10 @@ export function App() {
                               </div>
                             </div>
                             <div className="timeline-actions">
-                              <button type="button" className="btn ghost" aria-label="Editar" onClick={() => { setEditingRecord(item); setSheetOpen(true); }}>
+                              <button type="button" className="btn ghost" aria-label={t('ui_edit')} onClick={() => { setEditingRecord(item); setSheetOpen(true); }}>
                                 <IconEdit size={16} />
                               </button>
-                              <button type="button" className="btn ghost" aria-label="Remover" onClick={() => handleDeleteRecord(item)}>
+                              <button type="button" className="btn ghost" aria-label={t('ui_remove')} onClick={() => handleDeleteRecord(item)}>
                                 <IconTrash size={16} />
                               </button>
                             </div>
@@ -1330,7 +1244,7 @@ export function App() {
                     ))}
                   </div>
                   <div className="row">
-                    <input type="date" aria-label="Filtrar por data" value={historyDate} onChange={(e) => setHistoryDate(e.target.value)} style={{ maxWidth: 200 }} />
+                    <input type="date" aria-label={t('ui_filter_date')} value={historyDate} onChange={(e) => setHistoryDate(e.target.value)} style={{ maxWidth: 200 }} />
                     {historyDate && <button type="button" className="btn ghost" onClick={() => setHistoryDate('')}>{t('clear_date')}</button>}
                   </div>
                 </section>
@@ -1356,10 +1270,10 @@ export function App() {
                               </div>
                             </div>
                             <div className="timeline-actions">
-                              <button type="button" className="btn ghost" aria-label="Editar" onClick={() => { setEditingRecord(item); setSheetOpen(true); }}>
+                              <button type="button" className="btn ghost" aria-label={t('ui_edit')} onClick={() => { setEditingRecord(item); setSheetOpen(true); }}>
                                 <IconEdit size={16} />
                               </button>
-                              <button type="button" className="btn ghost" aria-label="Remover" onClick={() => handleDeleteRecord(item)}>
+                              <button type="button" className="btn ghost" aria-label={t('ui_remove')} onClick={() => handleDeleteRecord(item)}>
                                 <IconTrash size={16} />
                               </button>
                             </div>
@@ -1374,6 +1288,7 @@ export function App() {
 
             {/* TAB 3: GROWTH, DEVELOPMENT & NUTRITION INTELLIGENCE HUB (V5.2) */}
             {nav === 'analytics' && activeBaby && (
+              <React.Suspense fallback={<HubLoading label={t('ui_loading')} />}>
               <GrowthDevelopmentHub
                 baby={activeBaby}
                 records={babyRecords}
@@ -1395,10 +1310,12 @@ export function App() {
                   });
                 }}
               />
+              </React.Suspense>
             )}
 
             {/* FAMILY INTELLIGENCE HUB (V5.3) — never rendered with another namespace's records */}
             {nav === 'family' && activeBaby && hydratedNamespace === activeNamespace && (
+              <React.Suspense fallback={<HubLoading label={t('ui_loading')} />}>
               <FamilyHub
                 key={activeNamespace}
                 scope={familyScope}
@@ -1416,6 +1333,7 @@ export function App() {
                   online,
                 }}
                 demoCaregiver={demoMode ? demoCaregiver : null}
+                coordinationEnabled={familyScope.mode !== 'account' || SHARED_COORDINATION_ENABLED}
                 onDemoCaregiver={setDemoCaregiver}
                 onSelectBaby={setActiveBabyId}
                 onSave={(rec) => handleSaveRecord(rec)}
@@ -1423,6 +1341,7 @@ export function App() {
                 onLog={openQuickLog}
                 onToast={(msg) => showToast(msg)}
               />
+              </React.Suspense>
             )}
 
             {/* TAB 4: MORE (Babies, Family Sharing, Theme, Demo, Legacy parity note) */}
@@ -1439,7 +1358,7 @@ export function App() {
                 <section className="card">
                   <div className="card-head">
                     <h2 className="card-title">Perfis de bebé ({babies.length})</h2>
-                    <button type="button" className="btn" onClick={() => setShowAddBaby(true)}>+ Adicionar bebé</button>
+                    <button type="button" className="btn" onClick={() => setShowAddBaby(true)}>{t('ui_add_baby')}</button>
                   </div>
                   <ul className="timeline">
                     {babies.map((b) => (
@@ -1509,13 +1428,13 @@ export function App() {
                   ) : (
                     <>
                       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-                        <span className="muted">Sessão: <strong>{userEmail}</strong></span>
+                        <span className="muted">{t('ui_session')}: <strong>{userEmail}</strong></span>
                         <button type="button" className="btn" onClick={() => handleSignOut().catch(() => setCloudMessage(t('auth_signout_retry')))}>{t('sign_out')}</button>
                       </div>
 
                       {families.length > 0 ? (
                         <div className="field">
-                          <label htmlFor="m-fam">Família ativa</label>
+                          <label htmlFor="m-fam">{t('ui_active_family')}</label>
                           <select
                             id="m-fam"
                             value={selectedFamilyId || ''}
@@ -1601,7 +1520,7 @@ export function App() {
                         </div>
                         {inviteCodeOut && (
                           <div style={{ marginTop: 6 }}>
-                            <p className="muted" style={{ margin: '0 0 6px' }}>Código: <code>{inviteCodeOut}</code></p>
+                            <p className="muted" style={{ margin: '0 0 6px' }}>{t('ui_code')}: <code>{inviteCodeOut}</code></p>
                             <button
                               type="button"
                               className="btn"
@@ -1717,6 +1636,8 @@ export function App() {
                                 const res = await cloud.acceptInvitation(acceptCode);
                                 const list = await cloud.listMyFamilies();
                                 setFamilies(list);
+                                setMembershipConfirmed(true);
+                                if (userId) persistence.writeMeta(`memberships:${userId}`, list).catch(() => {});
                                 setSelectedFamilyId(res.family_id);
                                 await cloud.setSelectedFamily(res.family_id, userId);
                                 setAcceptCode('');
@@ -1875,6 +1796,8 @@ export function App() {
                       setUserId(null);
                       setUserEmail('');
                       setFamilies([]);
+                      setMembershipConfirmed(false);
+    setMembershipConfirmed(false);
                       setSelectedFamilyId(null);
                       setRecords([]);
                       setBabies([]);
@@ -1889,7 +1812,7 @@ export function App() {
       <WhatsNewDialog locale={locale} />
 
       {/* Mobile Bottom Navigation (5 primary areas) */}
-      <nav className="bottom-nav" aria-label="Navegação inferior">
+      <nav className="bottom-nav" aria-label={t('ui_nav_bottom')}>
         <button type="button" className={`tab-btn ${nav === 'today' ? 'active' : ''}`} onClick={() => setNav('today')}>
           <IconToday size={20} /> {t('nav_today')}
         </button>

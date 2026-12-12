@@ -34,7 +34,7 @@ Everything runs on the device. No external AI, no new infrastructure, no databas
 
 ### Freshness
 
-`synced` requires a real sync within 15 minutes, online, with no pending changes or conflicts. Every other state (`stale`, `offline`, `pending`, `conflict`, `never_synced`, `local_only`, `simulated`, `no_access`) is shown as such.
+`synced` requires a complete real sync within 15 minutes, online, with no pending changes or conflicts, and a membership confirmed by the server in this session. Every other state (`stale`, `offline`, `pending`, `conflict`, `never_synced`, `access_unconfirmed`, `local_only`, `simulated`, `no_access`) is shown as such.
 
 ## 3. Coordination records
 
@@ -44,6 +44,11 @@ Handover notes, acknowledgements and tasks are ordinary `observations` records w
 { v: 1, kind: 'handover' | 'handover_ack' | 'task' | 'task_state', ref?, due?, category?, done? }
 ```
 
+Since V5.4 the same data is also written as a prefix of the note, for example
+`[nurture:task due=2026-12-12T09:00:00.000Z cat=care] Buy diapers`. V4.9.2–V5.3 clients rebuild the JSON payload
+when they edit a record, but keep the note, so the prefix survives. Those clients show the prefix as text. Anything
+malformed is read as an ordinary note; nothing is deleted.
+
 They reuse existing row-level security, the outbox, revisions and conflict handling. Acknowledgements and task changes are append-only, so two caregivers completing a task at once produce two facts and no conflict.
 
 ## 4. What is real, local or simulated
@@ -51,7 +56,7 @@ They reuse existing row-level security, the outbox, revisions and conflict handl
 | Capability | Status |
 |---|---|
 | Summaries, briefings, answers, duplicate flags | Implemented, calculated on the device |
-| Handover notes, acknowledgements, tasks, appointments | Use the existing family sync when signed in. Verified with two sync engines against an in-memory server; **not exercised against the live Supabase project in this release** |
+| Handover notes, acknowledgements, tasks, appointments | Use the existing family sync when signed in. Since V5.4 verified end to end against the real schema and RPCs on PostgreSQL 16 (`tests/integration/v54_real_sync.mjs`); **not yet against the hosted Supabase project** |
 | Same features signed out | This device only, labelled so |
 | Running sleep timer | This device only |
 | Copy, share, print | Only on an explicit tap; name and notes are opt-in |
@@ -68,7 +73,8 @@ They reuse existing row-level security, the outbox, revisions and conflict handl
 ## 6. Limitations
 
 - Tasks do not trigger alarms or notifications. Keep an independent alarm.
-- V5.2 and older clients show coordination records as plain observations; editing one there can drop its `coord` data.
+- V5.3 and older clients show coordination records as observations with a visible `[nurture:…]` prefix. If someone deletes that prefix while editing, the record becomes a plain note.
+- Length posture has no second copy: an edit in an older client resets it to "not recorded" (never to a wrong value).
 - The server does not change `scheduled_at`, `observed_at` or `measured_at` on update. To move an appointment, delete it and add it again.
 - Account names come from records; there is no verified display name.
 - Question answering is keyword matching and covers a small set of factual questions.
