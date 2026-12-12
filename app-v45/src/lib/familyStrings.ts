@@ -204,4 +204,5 @@ export const FAMILY_STRINGS: Record<string, [string, string, string]> = {
   ui_sections: ['Secções', 'Sections', 'Secciones'],
   ui_category: ['Categoria', 'Category', 'Categoría'],
   ui_loading: ['A carregar…', 'Loading…', 'Cargando…'],
+  fh_coord_gated: ['Notas de passagem e tarefas partilhadas ficam disponíveis quando todos os cuidadores usarem o Nurture 5.4 ou mais recente. Podes ver as existentes.', 'Shared handover notes and tasks will be available once every caregiver uses Nurture 5.4 or later. You can still see existing ones.', 'Las notas de relevo y tareas compartidas estarán disponibles cuando todos los cuidadores usen Nurture 5.4 o posterior. Puedes ver las existentes.'],
 };

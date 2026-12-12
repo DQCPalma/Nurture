@@ -52,6 +52,10 @@ import {
 import { QuickLogSheet } from './components/QuickLogSheet';
 import { ParityTools } from './components/ParityTools';
 
+// Release gate (V5.4.1). Off unless the build sets VITE_SHARED_COORDINATION=1, because a client older than 5.4 that
+// edits a shared note or task and deletes its [nurture:…] prefix turns it into a plain note.
+const SHARED_COORDINATION_ENABLED = import.meta.env.VITE_SHARED_COORDINATION === '1';
+
 const mapEngineRecords = (engine: any): { babies: BabyProfile[]; records: CareRecordItem[] } => RecordMapping.mapEngineRecords(engine);
 
 function HubLoading({ label }: { label: string }) {
@@ -1329,6 +1333,7 @@ export function App() {
                   online,
                 }}
                 demoCaregiver={demoMode ? demoCaregiver : null}
+                coordinationEnabled={familyScope.mode !== 'account' || SHARED_COORDINATION_ENABLED}
                 onDemoCaregiver={setDemoCaregiver}
                 onSelectBaby={setActiveBabyId}
                 onSave={(rec) => handleSaveRecord(rec)}

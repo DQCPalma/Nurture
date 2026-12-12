@@ -1,10 +1,10 @@
-# Nurture V5.4.0-rc.1 — Recovery and Rollback Runbook
+# Nurture V5.4.1-rc.1 — Recovery and Rollback Runbook
 
 ## 1. What can be rolled back
 
 | Item | Rollback | Limits |
 |---|---|---|
-| Client | Promote the previous Cloudflare deployment (V4.9.2, `07a8f3ba`) | Devices update on their next full reload. Records created in V5.4 stay; V4.9.2 shows tasks and notes with their `[nurture:…]` prefix |
+| Client | Promote the previous Cloudflare deployment: V4.9.2, `07a8f3ba-650c-4f83-b3a7-47a8d352e06b` (verified live on 2026-12-12) | Devices update on their next full reload. Records created in V5.4 stay; V4.9.2 shows tasks and notes with their `[nurture:…]` prefix |
 | Database | Nothing to roll back: V5.4 applies no migration | — |
 | Device data | Not needed: same database name and sync state format | A device that went back to V4.9.2 keeps its outbox. A record saved with posture keeps it unless V4.9.2 edits it |
 
@@ -52,7 +52,10 @@ A backup has value only after its `verify` and `restore` drill passed. Neither p
 - [ ] Rollback target deployment id recorded
 - [ ] Caregivers told about the upgrade, and that V4.9.2 shows tasks with a `[nurture:…]` prefix
 - [ ] Confirmed: no migration and no Edge Function in this release
-- [ ] Approval to deploy V5.4.0-rc.1 to the live family beta: ______ (name, date)
+- [ ] `preflight.mjs production` printed PREFLIGHT OK for the exact `dist` being deployed
+- [ ] Hosted staging test done (section 7) or explicitly waived
+- [ ] Shared coordination gate left off (`VITE_SHARED_COORDINATION` unset)
+- [ ] Approval to deploy V5.4.1-rc.1 to the live family beta: ______ (name, date)
 
 ### Separate approval: migration 0010 and Edge Functions (not part of V5.4)
 Follow `docs/V50_COMMERCIAL_EDITION.md`, section 8:
@@ -76,3 +79,24 @@ Automated tests cannot cover these:
 - [ ] A V4.9.2 device left offline with pending changes, upgraded, then brought online
 - [ ] Printing the appointment summary on a real printer or "Save as PDF" on each platform
 - [ ] Screen reader pass (VoiceOver, TalkBack) on Today, quick log and the Family hub
+
+## 7. Hosted Supabase staging: blocked, needs Diogo
+
+The only hosted project is the live family project. Testing there would create accounts and a family in the
+production database, so it was not done. Pick one option:
+
+**A. Separate free Supabase project (recommended: no contact with family data)**
+1. In the Supabase dashboard, create a second free project in the EU region.
+2. In its SQL editor, run `supabase/tests/ci_bootstrap_auth.sql`. Skip this file on hosted Supabase, which already has `auth`.
+3. Run migrations `0001` to `0009` in order. Do not run `0010`.
+4. Enable email confirmation.
+5. Add two or three test addresses you control to `beta_allowlist`.
+6. Send Claude the project URL and its anon key. Never send the service-role key.
+7. Claude builds a protected staging preview against it and runs the two-device checks: auth, PostgREST, invitations, sync, read confirmations, tasks and revocation.
+
+**B. Live project with a dedicated synthetic family**
+1. Approve this in writing.
+2. Add the synthetic test addresses to `beta_allowlist` yourself.
+3. Confirm their emails.
+
+Tests then touch only that synthetic family. Afterwards, removing it needs the owner's `nurture_delete_family`, and its rows stay as soft-deleted tombstones.

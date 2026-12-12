@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.4.1-rc.1 — Private beta deployment preflight (not deployed)
+
+- **Release gate:** shared handover notes, read confirmations and tasks are read-only for signed-in families unless the build sets `VITE_SHARED_COORDINATION=1`. A pre-5.4 client that deletes or rewrites the `[nurture:…]` prefix turns such a record into a plain note (the text is kept). Demo and signed-out use are unchanged.
+- **Build safety:** `NURTURE_RELEASE=production` refuses to build without the Supabase settings or with the synthetic flag. `tools/release/preflight.mjs` checks a built `dist` (version, service-worker cache, precache list, Supabase URL, no service-role key) before deployment.
+- **Runbooks:** corrected build commands, recorded the production rollback target, added the backup procedure and device checklist.
+
 ## 5.4.0-rc.1 — Consolidation & private beta release gate (not deployed)
 
 One release containing V5.0–V5.3. No new product features.

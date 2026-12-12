@@ -108,6 +108,27 @@ async function run() {
     assert.match(helpers, /replace\(\/\^\\\[nurture:/);
   });
 
+  await test('Old client removing or replacing the prefix: the text is kept, the task is not — hence the release gate', () => {
+    const scope = acct();
+    const task = { id: 't', ...F.build.task(scope, { babyId: 'b1', text: 'Buy diapers', at: at(2) }) };
+    const edits = {
+      kept: { ...task, extraPayload: undefined, note: `${task.note} (edited)` },
+      removed: { ...task, extraPayload: undefined, note: 'Buy diapers (edited)' },
+      replaced: { ...task, extraPayload: undefined, note: '[nurture:handover] Buy diapers' },
+    };
+    const tasks = (r) => F.analyzeFamily({ scope, babies: [baby], records: [r] }).tasks.length;
+    assert.equal(tasks(edits.kept), 1);
+    assert.equal(tasks(edits.removed), 0, 'metadata lost: becomes a plain note');
+    assert.equal(F.isCaregiverNote(edits.removed), true);
+    assert.equal(F.noteText(edits.removed.note), 'Buy diapers (edited)', 'text preserved');
+    assert.equal(tasks(edits.replaced), 0, 'a rewritten prefix changes the meaning, so writes are gated');
+    const app = fs.readFileSync('./app-v45/src/App.tsx', 'utf8');
+    const hub = fs.readFileSync('./app-v45/src/components/FamilyHub.tsx', 'utf8');
+    assert.match(app, /SHARED_COORDINATION_ENABLED = import\.meta\.env\.VITE_SHARED_COORDINATION === '1'/);
+    assert.match(app, /coordinationEnabled=\{familyScope\.mode !== 'account' \|\| SHARED_COORDINATION_ENABLED\}/);
+    assert.equal((hub.match(/\{coordWrite && /g) || []).length, 4, 'note form, read confirmation, task form, task actions');
+  });
+
   // ---------- Persistence shape ----------
   await test('Length posture and coordination survive create, edit, reload and the server payload shape', async () => {
     const store = Persistence.createMemoryAdapter();
@@ -192,7 +213,7 @@ async function run() {
   // ---------- Release metadata ----------
   await test('Version, service-worker cache, precache manifest and changelog agree', () => {
     const v = Version.APP_VERSION;
-    assert.match(v, /^5\.4\.0-rc\.\d+$/);
+    assert.match(v, /^5\.4\.\d+-rc\.\d+$/);
     assert.ok(fs.readFileSync('./app-v45/public/sw.js', 'utf8').includes(`CACHE_NAME = \`\${CACHE_PREFIX}v${v}\``));
     assert.match(fs.readFileSync('./app-v45/vite.config.ts', 'utf8'), /version: APP_VERSION/);
     assert.ok(fs.readFileSync('./CHANGELOG.md', 'utf8').includes(`## ${v}`));

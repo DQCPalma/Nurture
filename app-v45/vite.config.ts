@@ -30,6 +30,15 @@ function writePrecacheManifest() {
 const isSyntheticPreviewBuild =
   process.env.VITE_SYNTHETIC_PREVIEW === '1' || process.env.VITE_SYNTHETIC_PREVIEW === 'true';
 
+// NURTURE_RELEASE=production refuses to build unless the live settings are present and the synthetic flag is off,
+// so a production deployment can never silently fall back to local-only or synthetic mode.
+if (process.env.NURTURE_RELEASE === 'production') {
+  const missing = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'].filter((k) => !process.env[k]);
+  if (missing.length || isSyntheticPreviewBuild) {
+    throw new Error(`Production build refused: ${missing.length ? `missing ${missing.join(', ')}` : 'VITE_SYNTHETIC_PREVIEW is set'}`);
+  }
+}
+
 export default defineConfig({
   base: './',
   plugins: [react(), writePrecacheManifest()],

@@ -23,6 +23,8 @@ interface FamilyHubProps {
   sleepTimers: Record<string, string>;
   sync: any;
   demoCaregiver: string | null;
+  /** false: shared notes and tasks are read-only (release gate for signed-in families). */
+  coordinationEnabled: boolean;
   onDemoCaregiver: (name: string) => void;
   onSelectBaby: (id: string) => void;
   onSave: (rec: NewRecord) => Promise<void>;
@@ -80,6 +82,8 @@ export const FamilyHub: React.FC<FamilyHubProps> = (props) => {
   const recordById = useMemo(() => new Map(records.map((r) => [r.id, r])), [records]);
 
   const canWrite = family.access.canWrite;
+  // Release gate: shared notes, read confirmations and tasks can be lost if a pre-5.4 client edits them.
+  const coordWrite = canWrite && props.coordinationEnabled;
   const babyName = (id: string) => babies.find((b) => b.id === id)?.name || '';
 
   async function save(rec: () => NewRecord, after?: () => void) {
@@ -142,7 +146,7 @@ export const FamilyHub: React.FC<FamilyHubProps> = (props) => {
             : [x.due && when(x.due), x.due && x.dueMs < now && t('fh_overdue'), t(`fh_cat_${x.category}`), who(x.by)].filter(Boolean).join(' · ')}
         </div>
       </div>
-      {canWrite && (
+      {coordWrite && (
         <div className="timeline-actions">
           <button
             type="button"
@@ -223,6 +227,7 @@ export const FamilyHub: React.FC<FamilyHubProps> = (props) => {
         </span>
       </div>
       {!canWrite && <p className="ni-note-chip">{t('fh_read_only')}</p>}
+      {canWrite && !props.coordinationEnabled && <p className="ni-note-chip" data-testid="coordination-gated">{t('fh_coord_gated')}</p>}
 
       <nav className="gd-subnav" aria-label={t('fh_tabs')}>
         {TABS.map((id) => (
@@ -322,7 +327,7 @@ export const FamilyHub: React.FC<FamilyHubProps> = (props) => {
 
           <section className="card">
             <h2 className="card-title">{t('fh_handover_notes')}</h2>
-            {canWrite && (
+            {coordWrite && (
               <form onSubmit={(e) => { e.preventDefault(); if (note.trim()) save(() => FamilyEngine.build.handover(scope, { babyId: activeBaby.id, text: note }), () => setNote('')); }}>
                 <div className="field">
                   <label htmlFor="fh-note">{t('fh_leave_note')}</label>
@@ -345,7 +350,7 @@ export const FamilyHub: React.FC<FamilyHubProps> = (props) => {
                           {h.acknowledgements.length ? `${t('fh_read_by')}: ${h.acknowledgements.map((a: any) => `${who(a.by)} ${formatTime(a.at)}`).join(', ')}` : t('fh_not_read')}
                         </div>
                       </div>
-                      {canWrite && !mine && !readByMe && (
+                      {coordWrite && !mine && !readByMe && (
                         <button type="button" className="btn" data-testid="ack-handover" disabled={busy}
                           onClick={() => save(() => FamilyEngine.build.acknowledge(scope, { babyId: h.babyId, ref: h.id, label: t('fh_ack_label') }))}>
                           {t('fh_mark_read')}
@@ -473,7 +478,7 @@ export const FamilyHub: React.FC<FamilyHubProps> = (props) => {
         <div className="fh-grid" data-testid="family-tasks">
           <section className="card">
             <h2 className="card-title">{t('fh_tab_tasks')} · {activeBaby.name}</h2>
-            {canWrite && (
+            {coordWrite && (
               <form onSubmit={(e) => {
                 e.preventDefault();
                 if (taskText.trim()) save(() => FamilyEngine.build.task(scope, { babyId: activeBaby.id, text: taskText, due: taskDue ? new Date(taskDue).toISOString() : null, category: taskCat }), () => { setTaskText(''); setTaskDue(''); });

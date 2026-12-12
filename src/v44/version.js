@@ -1,10 +1,10 @@
-/* Nurture V5.4 — Centralized Version, Storage Metadata & What's New */
+/* Nurture V5.4.1 — Centralized Version, Storage Metadata & What's New */
 (function (root) {
   'use strict';
 
   const api = {
     APP_NAME: 'Nurture',
-    APP_VERSION: '5.4.0-rc.1',
+    APP_VERSION: '5.4.1-rc.1',
     RELEASE_DATE: '2026-12-12',
     CANONICAL_IDB_NAME: 'nurture-universal-local',
     LEGACY_IDB_NAMES: ['nurture-v45-local', 'nurture-v46-local'],
