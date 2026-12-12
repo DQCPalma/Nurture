@@ -438,7 +438,11 @@ await test('Data preservation: every record the clients saved is still on the se
     'obs', (SELECT count(*) FROM public.observations WHERE family_id = ${q(famA)}),
     'growth', (SELECT count(*) FROM public.growth_measurements WHERE family_id = ${q(famA)}))::text;`));
   assert.ok(n.care >= 4 && n.obs >= 7 && n.growth === 1, JSON.stringify(n));
-  await assert.rejects(db.exec(`DELETE FROM public.care_records WHERE family_id = ${q(famA)};`));
+  // Even the family owner cannot hard-delete synced records (only soft-delete tombstones).
+  await assert.rejects(db.exec(`BEGIN; SET LOCAL ROLE authenticated;
+    SELECT set_config('request.jwt.claims', ${q(JSON.stringify({ sub: U.ana, role: 'authenticated' }))}, true);
+    DELETE FROM public.care_records WHERE family_id = ${q(famA)}; COMMIT;`));
+  assert.equal(await db.exec(`SELECT count(*) FROM public.care_records WHERE family_id = ${q(famA)};`), String(n.care));
 });
 
 console.log(`\nV5.4 real-schema sync (${db.kind}): ${passed} tests passed`);
