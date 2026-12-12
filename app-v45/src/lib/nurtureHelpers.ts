@@ -150,7 +150,7 @@ export function describeRecord(r: CareRecordItem): { title: string; detail: stri
   }
   if (r.type === 'observation') {
     const kind = r.extraPayload?.coord?.kind;
-    if (kind) return { title: h(kind === 'task_state' ? 'task' : kind), detail: r.note || '' };
+    if (kind || /^\[nurture:/.test(r.note || '')) return { title: h(kind === 'task_state' || !kind ? 'task' : kind), detail: (r.note || '').replace(/^\[nurture:[^\]]*\]\s?/, '') };
     const ms = /^\[milestone:[a-z0-9-]+\]\s*/i;
     if (ms.test(r.note || '')) return { title: h('milestone'), detail: (r.note || '').replace(ms, '') };
     return { title: h('observation'), detail: r.note || '' };

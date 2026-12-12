@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import fs from 'node:fs';
 
+// Single source of truth for the release version.
+const APP_VERSION = /APP_VERSION: '([^']+)'/.exec(fs.readFileSync(path.resolve(__dirname, '../src/v44/version.js'), 'utf8'))![1];
+
 function writePrecacheManifest() {
   return {
     name: 'nurture-precache-manifest',
@@ -13,7 +16,7 @@ function writePrecacheManifest() {
         .map((f) => `./${f.replace(/\\/g, '/')}`);
       fs.writeFileSync(
         path.join(outDir, 'precache-manifest.json'),
-        JSON.stringify({ version: '5.3.0-rc.1', assets }, null, 2)
+        JSON.stringify({ version: APP_VERSION, assets }, null, 2)
       );
       // Copy lazy-loaded PDF/DOCX/OCR vendor libraries into dist/vendor for Cloudflare Pages & native builds
       const vendorSrc = path.resolve(__dirname, '../www/vendor');

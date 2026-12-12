@@ -1,5 +1,27 @@
 # Changelog
 
+## 5.4.0-rc.1 — Consolidation & private beta release gate (not deployed)
+
+One release containing V5.0–V5.3. No new product features.
+
+- **Authorization:**
+  - Unknown, malformed or revoked roles get no access, at the UI and in the engine. The server already refused them.
+  - Membership remembered offline is labelled "access not confirmed" until the server confirms it.
+  - Every write path (records, deletion, baby profiles) uses the same rule.
+- **Sync honesty:** a sync counts as current only when everything was sent and nothing conflicted. Partial or failed syncs are never shown as current.
+- **Data integrity:**
+  - Tasks, handover notes and read confirmations are also kept in a note prefix, so editing them in V4.9.2–V5.3 no longer loses them.
+  - Coordination data and references are validated; malformed data becomes a plain note.
+  - Fixed: "transfer local records to family" dropped the time of observations, measurements and appointments, and dropped coordination and posture data.
+  - Fixed: a feed with diaper "not recorded" was counted as a diaper change.
+  - Nutrition, sleep, diaper, family, briefing and question totals now use the same 24 h window and agree.
+- **Polish:** remaining hard-coded Portuguese toasts and labels translated; the Analytics and Family hubs load on demand.
+- **Tests:**
+  - `test_v54_consolidation.cjs`.
+  - `tests/integration/v54_real_sync.mjs`: the real cloud adapter and sync engine against the real schema, on PostgreSQL 16 in CI and PGlite locally. Covers two caregivers, invitations, revocation, offline and interrupted sync, old/new clients, account switching, several families and the V4.9.2 upgrade.
+- **Runbooks:** `docs/PRIVATE_BETA_UPGRADE_RUNBOOK.md`, `docs/RECOVERY_AND_ROLLBACK_RUNBOOK.md`.
+- No migration, no Edge Function, no new service. Migration 0010 stays undeployed.
+
 ## 5.3.0-rc.1 — Family Intelligence (not deployed to production)
 
 - **Accuracy corrections to V5.2:**
