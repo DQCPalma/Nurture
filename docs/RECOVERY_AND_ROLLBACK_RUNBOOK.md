@@ -100,3 +100,13 @@ production database, so it was not done. Pick one option:
 3. Confirm their emails.
 
 Tests then touch only that synthetic family. Afterwards, removing it needs the owner's `nurture_delete_family`, and its rows stay as soft-deleted tombstones.
+
+
+## 8. Hosted staging validation & recovery drill (V5.4.2-rc.1)
+
+- **Staging project:** `nurture-staging` (`pbdzcvbwpjlydufwogik`, Frankfurt, Free plan), migrations `202612090001`–`202612100009` applied (`0010` and Edge Functions undeployed).
+- **Hosted integration evidence:** `tests/live/v542_hosted_staging.mjs` passed 10/10 against hosted Auth + PostgREST + RLS.
+- **Synthetic backup/restore drill:** captured `public` schema JSON snapshot outside the repository and verified atomic delete-and-restore of a synthetic `public.observations` row (`deleted_rows=1, restored_rows=1`).
+- **Database vs Auth recovery limitations (Free plan):**
+  - **Database (`public` schema):** No automatic Point-in-Time Recovery (PITR) on Free plan. Logical SQL/JSON exports cover `public` tables (`families`, `family_members`, `babies`, `care_records`, `growth_measurements`, `observations`, `appointments`, `sync_events`, `beta_allowlist`) and can be restored cleanly when all NOT NULL columns (such as `observed_at_raw`) are preserved.
+  - **Auth (`auth.users`, `auth.identities`, sessions, MFA):** Not restored by `public`-schema exports. Recovering Auth requires either a Supabase dashboard/superuser full backup or re-provisioning caregiver accounts via the Supabase Auth Admin API (which issues new sessions/password resets) and remapping `user_id` if UUIDs change.

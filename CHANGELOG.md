@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.4.2-rc.1 — Hosted staging validation (not deployed to production)
+
+- **Hosted staging (`nurture-staging` / `pbdzcvbwpjlydufwogik`):** applied 11 production-compatible migrations (`202612090001`–`202612100009`); migration `0010` and Edge Functions remain undeployed.
+- **Auth hardening:** replaced deprecated `auth.email.enable_signup` with `auth.email.enabled = true`, kept `enable_confirmations = true`, and disabled public signup (`enable_signup = false`) and anonymous sign-in (`enable_anonymous_sign_ins = false`).
+- **Hosted integration suite (`tests/live/v542_hosted_staging.mjs`):** 10/10 passed against hosted `nurture-staging` — Auth hardening, admin-provisioned synthetic caregivers, RLS/RPC-only writes, family bootstrap & invitations, two-caregiver sync, multi-family cross-tenant isolation, concurrent/offline writes with outbox preservation, V5.4 staging-only shared coordination + V4.9.2 old-client compatibility, Nutrition/Growth/Sleep/Family analytics, account switching, and access revocation.
+- **Synthetic backup & recovery drill:** captured `public` schema snapshot outside the repo and verified delete-and-restore on `public.observations` (`deleted_rows=1, restored_rows=1`). Documented Free-plan DB vs Auth recovery limitations in `docs/RECOVERY_AND_ROLLBACK_RUNBOOK.md`.
+- **Protected staging preview:** deployed `preview-v54-staging.nurture-beta.pages.dev` connected exclusively to `nurture-staging` (zero production URLs in bundle; offline synthetic demo preserved at `preview-v54-synthetic.nurture-beta.pages.dev`).
+
 ## 5.4.1-rc.1 — Private beta deployment preflight (not deployed)
 
 - **Release gate:** shared handover notes, read confirmations and tasks are read-only for signed-in families unless the build sets `VITE_SHARED_COORDINATION=1`. A pre-5.4 client that deletes or rewrites the `[nurture:…]` prefix turns such a record into a plain note (the text is kept). Demo and signed-out use are unchanged.
