@@ -41,7 +41,7 @@ let ws;
 let exitCode = 0;
 try {
   let wsUrl;
-  for (let i = 0; i < 60 && !wsUrl; i++) {
+  for (let i = 0; i < 160 && !wsUrl; i++) {
     try {
       wsUrl = (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json()).find((t) => t.type === 'page')?.webSocketDebuggerUrl;
     } catch {}

@@ -1,5 +1,41 @@
 # Changelog
 
+## 5.4.2-rc.1 — Hosted staging validation (not deployed to production)
+
+- **Hosted staging (`nurture-staging` / `pbdzcvbwpjlydufwogik`):** applied 11 production-compatible migrations (`202612090001`–`202612100009`); migration `0010` and Edge Functions remain undeployed.
+- **Auth hardening:** replaced deprecated `auth.email.enable_signup` with `auth.email.enabled = true`, kept `enable_confirmations = true`, and disabled public signup (`enable_signup = false`) and anonymous sign-in (`enable_anonymous_sign_ins = false`).
+- **Hosted integration suite (`tests/live/v542_hosted_staging.mjs`):** 10/10 passed against hosted `nurture-staging` — Auth hardening, admin-provisioned synthetic caregivers, RLS/RPC-only writes, family bootstrap & invitations, two-caregiver sync, multi-family cross-tenant isolation, concurrent/offline writes with outbox preservation, V5.4 staging-only shared coordination + V4.9.2 old-client compatibility, Nutrition/Growth/Sleep/Family analytics, account switching, and access revocation.
+- **Synthetic backup & recovery drill:** captured `public` schema snapshot outside the repo and verified delete-and-restore on `public.observations` (`deleted_rows=1, restored_rows=1`). Documented Free-plan DB vs Auth recovery limitations in `docs/RECOVERY_AND_ROLLBACK_RUNBOOK.md`.
+- **Protected staging preview:** deployed `preview-v54-staging.nurture-beta.pages.dev` connected exclusively to `nurture-staging` (zero production URLs in bundle; offline synthetic demo preserved at `preview-v54-synthetic.nurture-beta.pages.dev`).
+
+## 5.4.1-rc.1 — Private beta deployment preflight (not deployed)
+
+- **Release gate:** shared handover notes, read confirmations and tasks are read-only for signed-in families unless the build sets `VITE_SHARED_COORDINATION=1`. A pre-5.4 client that deletes or rewrites the `[nurture:…]` prefix turns such a record into a plain note (the text is kept). Demo and signed-out use are unchanged.
+- **Build safety:** `NURTURE_RELEASE=production` refuses to build without the Supabase settings or with the synthetic flag. `tools/release/preflight.mjs` checks a built `dist` (version, service-worker cache, precache list, Supabase URL, no service-role key) before deployment.
+- **Runbooks:** corrected build commands, recorded the production rollback target, added the backup procedure and device checklist.
+
+## 5.4.0-rc.1 — Consolidation & private beta release gate (not deployed)
+
+One release containing V5.0–V5.3. No new product features.
+
+- **Authorization:**
+  - Unknown, malformed or revoked roles get no access, at the UI and in the engine. The server already refused them.
+  - Membership remembered offline is labelled "access not confirmed" until the server confirms it.
+  - Every write path (records, deletion, baby profiles) uses the same rule.
+- **Sync honesty:** a sync counts as current only when everything was sent and nothing conflicted. Partial or failed syncs are never shown as current.
+- **Data integrity:**
+  - Tasks, handover notes and read confirmations are also kept in a note prefix, so editing them in V4.9.2–V5.3 no longer loses them.
+  - Coordination data and references are validated; malformed data becomes a plain note.
+  - Fixed: "transfer local records to family" dropped the time of observations, measurements and appointments, and dropped coordination and posture data.
+  - Fixed: a feed with diaper "not recorded" was counted as a diaper change.
+  - Nutrition, sleep, diaper, family, briefing and question totals now use the same 24 h window and agree.
+- **Polish:** remaining hard-coded Portuguese toasts and labels translated; the Analytics and Family hubs load on demand.
+- **Tests:**
+  - `test_v54_consolidation.cjs`.
+  - `tests/integration/v54_real_sync.mjs`: the real cloud adapter and sync engine against the real schema, on PostgreSQL 16 in CI and PGlite locally. Covers two caregivers, invitations, revocation, offline and interrupted sync, old/new clients, account switching, several families and the V4.9.2 upgrade.
+- **Runbooks:** `docs/PRIVATE_BETA_UPGRADE_RUNBOOK.md`, `docs/RECOVERY_AND_ROLLBACK_RUNBOOK.md`.
+- No migration, no Edge Function, no new service. Migration 0010 stays undeployed.
+
 ## 5.3.0-rc.1 — Family Intelligence (not deployed to production)
 
 - **Accuracy corrections to V5.2:**

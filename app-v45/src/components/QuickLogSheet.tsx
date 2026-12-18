@@ -177,7 +177,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
       );
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível guardar o registo.');
+      setError(err instanceof Error ? err.message : t('ui_save_failed'));
     } finally {
       setSaving(false);
     }
@@ -271,7 +271,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
               <div className="field">
                 <label>{t('ql_diaper_opt')}</label>
                 <div className="chip-group">
-                  {([['', 'Omitir'], ['wet', 'Xixi'], ['dirty', 'Cocó'], ['both', 'Ambos'], ['unknown', 'Não registado']] as const).map(([val, lbl]) => (
+                  {([['', t('ui_dp_skip')], ['wet', t('ui_dp_wet')], ['dirty', t('ui_dp_dirty')], ['both', t('ui_dp_both')], ['unknown', t('ui_dp_not_recorded')]] as const).map(([val, lbl]) => (
                     <button key={lbl} type="button" className={`chip ${diaper === val ? 'active' : ''}`} onClick={() => setDiaper(val)}>
                       {lbl}
                     </button>
@@ -283,9 +283,9 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
 
           {kind === 'diaper' && (
             <div className="field">
-              <label>Estado da fralda</label>
+              <label>{t('ui_dp_state')}</label>
               <div className="chip-group">
-                {([['wet', 'Xixi'], ['dirty', 'Cocó'], ['both', 'Xixi e cocó'], ['unknown', 'Não registado / duvidoso']] as const).map(([val, lbl]) => (
+                {([['wet', t('ui_dp_wet')], ['dirty', t('ui_dp_dirty')], ['both', t('ui_dp_both_long')], ['unknown', t('ui_dp_unknown')]] as const).map(([val, lbl]) => (
                   <button key={val} type="button" className={`chip ${diaper === val ? 'active' : ''}`} onClick={() => setDiaper(val)}>
                     {lbl}
                   </button>
@@ -338,7 +338,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                   <input id="ql-l" type="number" step="0.1" min={25} max={150} value={lengthText} onChange={(e) => setLengthText(e.target.value)} />
                 </div>
                 <div className="field" style={{ flex: 1 }}>
-                  <label htmlFor="ql-h">Perímetro cefálico (cm)</label>
+                  <label htmlFor="ql-h">{t('ui_head_cm')}</label>
                   <input id="ql-h" type="number" step="0.1" min={20} max={70} value={headText} onChange={(e) => setHeadText(e.target.value)} />
                 </div>
               </div>

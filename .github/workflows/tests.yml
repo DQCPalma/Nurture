@@ -43,6 +43,7 @@ jobs:
           node test_v51_nutrition.cjs
           node test_v52_growth_dev.cjs
           node test_v53_family.cjs
+          node test_v54_consolidation.cjs
 
   v45-postgres-rls:
     runs-on: ubuntu-latest
@@ -170,3 +171,48 @@ jobs:
             echo "== $t"
             node "tests/browser/${t}_smoke.mjs"
           done
+
+  real-schema-sync:
+    # Real adapter + sync engine against the Nurture schema on PostgreSQL 16 (synthetic accounts only).
+    # This is local PostgreSQL, not the hosted Supabase project.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: testpassword
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the upgrade test reads the V4.9.2 sync engine from commit bd46fc5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install test-only dependency (PGlite)
+        working-directory: tests/integration
+        run: npm ci
+      - name: Current beta schema (0001-0009) on PostgreSQL 16
+        env:
+          PGPASSWORD: testpassword
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -c 'CREATE DATABASE nurture_e2e_beta'
+          DATABASE_URL=postgresql://postgres:testpassword@localhost:5432/nurture_e2e_beta node tests/integration/v54_real_sync.mjs
+      - name: With undeployed migration 0010 on PostgreSQL 16
+        env:
+          PGPASSWORD: testpassword
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -c 'CREATE DATABASE nurture_e2e_all'
+          MIGRATIONS=all DATABASE_URL=postgresql://postgres:testpassword@localhost:5432/nurture_e2e_all node tests/integration/v54_real_sync.mjs
+      - name: Same suite on PGlite (the local developer path)
+        run: node tests/integration/v54_real_sync.mjs

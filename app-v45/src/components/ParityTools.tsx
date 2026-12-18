@@ -101,7 +101,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
       await exportPremiumPdf(babies, records, activeBaby.id, reportDays);
       onToast(t('parity_pdf_done'));
     } catch (err) {
-      setToolMsg(err instanceof Error ? err.message : 'Erro ao gerar PDF.');
+      setToolMsg(err instanceof Error ? err.message : t('ui_pdf_failed'));
     }
   }
 
@@ -111,7 +111,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
       await exportCsvRecords(babies, records, activeBaby.id, reportDays);
       onToast('CSV exportado.');
     } catch (err) {
-      setToolMsg(err instanceof Error ? err.message : 'Erro ao exportar CSV.');
+      setToolMsg(err instanceof Error ? err.message : t('ui_csv_failed'));
     }
   }
 

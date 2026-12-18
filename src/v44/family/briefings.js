@@ -63,7 +63,8 @@
       const y = days.startOf(-1);
       return { start, end: nowMs + 1, priorStart: y, priorEnd: Math.min(start, y + (nowMs - start)) };
     }
-    return { start: nowMs - D, end: nowMs + 1, priorStart: nowMs - 2 * D, priorEnd: nowMs - D };
+    // (now − 24 h, now], as on the dashboards; the earlier period is the 24 h before that.
+    return { start: nowMs - D + 1, end: nowMs + 1, priorStart: nowMs - 2 * D + 1, priorEnd: nowMs - D + 1 };
   }
 
   function buildBriefing(input) {

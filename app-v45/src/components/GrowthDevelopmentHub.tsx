@@ -202,7 +202,7 @@ export const GrowthDevelopmentHub: React.FC<GrowthDevelopmentHubProps> = ({
   return (
     <div className="gd-hub" data-testid="intelligence-hub">
       {/* Sub-navigation pill bar */}
-      <nav className="gd-subnav" aria-label="Intelligence sections">
+      <nav className="gd-subnav" aria-label={t('ui_sections')}>
         {(
           [
             ['nutrition', t('gd_tab_nutrition')],
@@ -566,7 +566,7 @@ export const GrowthDevelopmentHub: React.FC<GrowthDevelopmentHubProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="ni-seg" role="group" aria-label="Category">
+              <div className="ni-seg" role="group" aria-label={t('ui_category')}>
                 {(['all', 'motor', 'communication', 'social', 'cognitive'] as const).map((cat) => (
                   <button
                     key={cat}

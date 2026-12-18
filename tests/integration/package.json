@@ -1,0 +1,9 @@
+{
+  "name": "nurture-integration-tests",
+  "private": true,
+  "description": "Synthetic end-to-end sync tests. PGlite runs PostgreSQL in WebAssembly for local runs without Docker.",
+  "type": "module",
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.16"
+  }
+}

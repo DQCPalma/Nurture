@@ -54,7 +54,9 @@
 
   function normalizeDiaperState(rec) {
     const d = String(rec.diaper || '').toLowerCase().trim();
-    if (d === 'wet' || d === 'dirty' || d === 'both' || d === 'unknown') return d;
+    if (d === 'wet' || d === 'dirty' || d === 'both') return d;
+    // On a standalone diaper record "unknown" is a change of unknown content. On a feed it means "not recorded".
+    if (d === 'unknown') return rec.type === 'diaper' ? 'unknown' : null;
     // Legacy pee/poo fields support
     const peePos = rec.pee === 'yes' || rec.pee === 'little';
     const pooPos = rec.poo === 'yes' || rec.poo === 'little';
@@ -238,6 +240,7 @@
   const api = {
     ENGINE_VERSION,
     analyzeDiapers,
+    normalizeDiaperState,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
