@@ -1,13 +1,13 @@
-# Nurture V5.4.1-rc.1 — Private Beta Upgrade Runbook
+# Nurture V5.4.2-rc.1 — Private Beta Upgrade Runbook
 
-Moves the live family beta from client V4.9.2 to V5.4.1-rc.1. **Do not start without the approval checklist in
+Moves the live family beta from client V4.9.2 to V5.4.2-rc.1. **Do not start without the approval checklist in
 `RECOVERY_AND_ROLLBACK_RUNBOOK.md`, section 5.**
 
 ## 1. What changes
 
 | Layer | Change |
 |---|---|
-| Client (Cloudflare Pages) | V4.9.2 → V5.4.1-rc.1. One static deployment |
+| Client (Cloudflare Pages) | V4.9.2 → V5.4.2-rc.1. One static deployment |
 | Database | **None.** The client works with migrations 0001–0009, which are already live. 0010 stays undeployed |
 | Edge Functions | **None** |
 | Accounts, families, invitations | Unchanged. Nobody recreates anything |
@@ -37,7 +37,9 @@ These features stay inert and fail safely:
 | Live production deployment (rollback target) | `07a8f3ba-650c-4f83-b3a7-47a8d352e06b`, https://07a8f3ba.nurture-beta.pages.dev, commit `9bc0cd1`, V4.9.2, cache `v4.9.2` |
 | Cloudflare production branch | `feature/v48-live-cloud-beta`. **Any push to that branch deploys to production.** Never push there as part of this upgrade |
 | Synthetic preview | https://preview-v54-synthetic.nurture-beta.pages.dev, byte-identical to a fresh synthetic build of the release commit |
-| Production configuration | A local production build of 5.4.1-rc.1 with the live project URL and anon key passes `tools/release/preflight.mjs production` (one Supabase origin, anon role only) |
+| Hosted staging preview | https://preview-v54-staging.nurture-beta.pages.dev (immutable `85d2c2d6`), connected exclusively to `nurture-staging` (`pbdzcvbwpjlydufwogik`), `VITE_SHARED_COORDINATION=1` enabled for staging device acceptance only |
+| Production configuration | A local production build of 5.4.2-rc.1 with the live project URL and anon key passes `tools/release/preflight.mjs production` (one Supabase origin, anon role only, shared coordination disabled) |
+| Remote GitHub CI status | Blocked by external GitHub account billing lock (`account is locked due to a billing issue`). Do not rerun blocked workflows until billing is resolved; rely on local regression suites for staging prep only |
 | Shared coordination | Off for signed-in families (release gate, see section 2). Turn on only with `VITE_SHARED_COORDINATION=1` after every caregiver device runs ≥ 5.4 |
 
 ## 4. Before the upgrade (T−1 day)
@@ -71,42 +73,49 @@ The synthetic preview build uses `VITE_SYNTHETIC_PREVIEW=1` and must pass `prefl
 
 ## 6. Verification after deployment
 
-- [ ] The app shows version 5.4.1-rc.1 (More → About) after one reload. The service worker replaced the `v4.9.2` cache.
+- [ ] The app shows version 5.4.2-rc.1 (More → About) after one reload. The service worker replaced the `v4.9.2` cache.
 - [ ] The synthetic account sees its family, babies and records; the Family hub shows "Synced" within a minute.
 - [ ] A record saved on device A appears on device B; a handover note can be marked as read on B.
 - [ ] Airplane mode: a record is saved, the hub shows "Offline"; it is sent when back online.
 - [ ] A V4.9.2 device that has not upgraded yet still syncs (keep one old browser profile for this).
 - [ ] No errors in the Supabase logs for `nurture_push_sync_op` / `nurture_pull_sync_events` beyond normal 401s.
 
-## 7. Backup and integrity verification (outside GitHub)
+## 7. Production backup and integrity verification (Windows PowerShell, outside GitHub)
 
-Run on a trusted machine. Write files only to a folder outside the repository, for example `D:/NurtureBackups`; the tool refuses paths inside the repo.
-```bash
-export NURTURE_BACKUP_PASSPHRASE='<≥16 chars, stored in a password manager>'
-SUPABASE_URL=https://<project-ref>.supabase.co SUPABASE_SERVICE_ROLE_KEY=<service key, never saved to a file> \
-  node tools/backup/nurture-backup.mjs export --supabase --out "D:/NurtureBackups"
-node tools/backup/nurture-backup.mjs verify  "D:/NurtureBackups/nurture-<stamp>.nbk"
-node tools/backup/nurture-backup.mjs restore "D:/NurtureBackups/nurture-<stamp>.nbk" --to-sqlite "D:/NurtureBackups/drill-<date>.sqlite"
+**Do not execute against production until separately authorized.** Write files only to a folder outside the repository (e.g. `D:\NurtureBackups`); the tool refuses paths inside the repo.
+
+```powershell
+Set-Location 'D:\AI Projects\Nurture'
+$env:NURTURE_BACKUP_PASSPHRASE = Read-Host -AsSecureString 'Backup passphrase (>=16 chars)' | ForEach-Object { [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($_)) }
+$env:SUPABASE_URL = 'https://<prod-project-ref>.supabase.co'
+$env:SUPABASE_SERVICE_ROLE_KEY = Read-Host -AsSecureString 'Prod service_role key (never saved)' | ForEach-Object { [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($_)) }
+node tools/backup/nurture-backup.mjs export --supabase --out 'D:\NurtureBackups'
+$latest = (Get-ChildItem 'D:\NurtureBackups' -Filter 'nurture-*.nbk' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+node tools/backup/nurture-backup.mjs verify $latest
+node tools/backup/nurture-backup.mjs restore $latest --to-sqlite "D:\NurtureBackups\drill-$(Get-Date -Format 'yyyyMMdd').sqlite"
+Remove-Item Env:NURTURE_BACKUP_PASSPHRASE, Env:SUPABASE_SERVICE_ROLE_KEY
 ```
-Then:
-- **Pass:** `verify` and `restore` both report matching row counts and hashes. Keep the `.nbk`, the manifest and the report together, and keep a second copy on another drive.
-- **Fail:** do not upgrade.
-- **What this does and does not prove:** the export is complete and readable. It does **not** prove the hosted project can be restored. Restoring into PostgreSQL or Supabase, Auth users and point-in-time recovery are untested (see the recovery runbook, section 4).
 
-## 8. Device checklist (synthetic preview, then synthetic account on the live check)
+- **Pass:** `verify` and `restore` report matching row counts and SHA-256 hashes. Keep `.nbk`, manifest, and report together, plus a second copy on another drive.
+- **Recovery scope distinction:**
+  - *Single-record recovery:* restore an individual row into `public.*` preserving all `NOT NULL` columns (verified on staging `public.observations`).
+  - *Complete database recovery:* requires restoring all `public` tables in foreign-key order (or a full Postgres dump); Free plan has no automatic PITR.
+  - *Auth recovery:* `auth.users`, `auth.identities`, sessions and MFA are **not** included in `public`-schema exports; restoring Auth requires a Supabase dashboard/superuser backup or Admin API re-provisioning.
 
-Do each item on iPhone (Safari, added to Home Screen), Android (Chrome, installed) and Windows (Edge or Chrome):
+## 8. Physical device acceptance checklist (staging: `preview-v54-staging.nurture-beta.pages.dev`)
 
-| # | Step | Expected |
+Use the two dedicated synthetic accounts (`diogo-staging` and `mafalda-staging`) from the local credentials file (`D:\AI Projects\Nurture-Staging\private\device-acceptance-credentials.txt`). Test across **Android Chrome + installed PWA**, **iPhone Safari + installed PWA**, and **Windows desktop (Edge/Chrome)**:
+
+| # | Area | Step & Expected Result |
 |---|---|---|
-| 1 | Open the URL, install to home screen / install app | App opens full screen; version shown in More |
-| 2 | Log a feed, a diaper and a sleep | They appear on Today and in History |
-| 3 | Switch PT → EN → ES, then light/dark | All text changes; nothing overlaps |
-| 4 | Airplane mode, close and reopen the app, log a feed | App opens; record saved; Family shows "Offline" |
-| 5 | Turn the network back on | Family shows "Synced" (live check only) |
-| 6 | Family → Briefings → Print | Print preview shows the appointment summary only |
-| 7 | Reload twice after a new deployment | New version shown; records still there |
-| 8 | Live check only: device B sees device A's record within a minute | — |
+| 1 | Install & Version | Open staging URL, install PWA on Android & iPhone; More → About shows `5.4.2-rc.1` |
+| 2 | Two-device sync | Sign in as Diogo on device A and Mafalda on device B; both see `Eva Staging` and "Synced" |
+| 3 | Core records | Log feeding, sleep, diaper and growth (with posture) on A; verify all appear on B within 1 min |
+| 4 | Nutrition & Growth | Open Nutrition & Growth Intelligence; verify charts, percentiles and totals update from synced records |
+| 5 | Family Intelligence | Open Family hub; verify timeline attribution, briefings and print preview |
+| 6 | Handover & Tasks | Acknowledge seeded handover note and complete/reopen seeded task on B; verify state syncs to A |
+| 7 | Offline & Reconnect | Enable Airplane mode on A, close/reopen PWA, log a feed ("Offline"); reconnect and verify outbox syncs to B |
+| 8 | PWA Update | Reload twice after a new staging deploy; confirm updated version and zero local data loss |
 
 ## 9. PWA upgrade behaviour
 

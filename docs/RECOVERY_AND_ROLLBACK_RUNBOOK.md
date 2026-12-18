@@ -1,4 +1,4 @@
-# Nurture V5.4.1-rc.1 — Recovery and Rollback Runbook
+# Nurture V5.4.2-rc.1 — Recovery and Rollback Runbook
 
 ## 1. What can be rolled back
 
@@ -55,7 +55,7 @@ A backup has value only after its `verify` and `restore` drill passed. Neither p
 - [ ] `preflight.mjs production` printed PREFLIGHT OK for the exact `dist` being deployed
 - [ ] Hosted staging test done (section 7) or explicitly waived
 - [ ] Shared coordination gate left off (`VITE_SHARED_COORDINATION` unset)
-- [ ] Approval to deploy V5.4.1-rc.1 to the live family beta: ______ (name, date)
+- [ ] Approval to deploy V5.4.2-rc.1 to the live family beta: ______ (name, date)
 
 ### Separate approval: migration 0010 and Edge Functions (not part of V5.4)
 Follow `docs/V50_COMMERCIAL_EDITION.md`, section 8:
