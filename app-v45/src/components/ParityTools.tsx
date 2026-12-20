@@ -117,10 +117,12 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
 
   async function runPreviewWithResolutions(nextRes = resolutionState) {
     try {
-      const prev = await previewLegacyBackupImport(importText, importPass, nextRes, activeBaby);
+      const prev = await previewLegacyBackupImport(importText, importPass, nextRes, activeBaby, records);
+      setAuthorizeImport(false);
       setImportPreview(prev);
+      const uIssues = (prev.universalMeta?.invalidRows?.length || 0) + (prev.universalMeta?.unresolvedBabies?.length || 0) + (prev.universalMeta?.reconciliation?.conflicts?.length || 0);
       setToolMsg(
-        t('parity_preview_counts', { babies: prev.counts.babies, records: prev.counts.totalRecords, issues: prev.blockingIssues.length })
+        t('parity_preview_counts', { babies: prev.counts.babies, records: prev.counts.totalRecords, issues: prev.blockingIssues.length + uIssues })
       );
     } catch (err) {
       setToolMsg(err instanceof Error ? err.message : t('parity_import_error'));
@@ -227,6 +229,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
               if (f) {
                 setImportText(await f.text());
                 setResolutionState({ timezoneMap: {}, rekeyIds: {}, reassignOrphanBaby: {}, correctedTimestamps: {}, babyNameDecisions: {} });
+                setAuthorizeImport(false);
                 setImportPreview(null);
               }
             }}

@@ -253,7 +253,9 @@ export async function previewLegacyBackupImport(
   rawText: string,
   password: string,
   resolutions: Record<string, any>,
-  activeBaby?: BabyProfile | null
+  activeBaby?: BabyProfile | null,
+  existingRecords?: CareRecordItem[],
+  explicitBabyMapping?: Record<string, string>
 ) {
   const trimmed = String(rawText || '').trim();
   let sourceForPreview: any;
@@ -261,22 +263,50 @@ export async function previewLegacyBackupImport(
   if (trimmed.startsWith('{')) {
     sourceForPreview = JSON.parse(trimmed);
   } else {
-    const targetId = activeBaby?.id || 'csv-target-baby';
+    // Require explicit source-to-target baby mapping (no wildcard '*', no fabricated birth dates)
+    const mapping: Record<string, string> = { ...(explicitBabyMapping || {}) };
+    if (activeBaby?.id && activeBaby?.name && !mapping[activeBaby.name]) {
+      mapping[activeBaby.name] = activeBaby.id;
+    }
     const parsed = await UniversalMigration.parseUniversalSource(trimmed, {
-      targetBabyId: targetId,
-      babyMapping: activeBaby?.name ? { [activeBaby.name]: targetId, '*': targetId } : { '*': targetId },
+      targetBabyId: activeBaby?.id || null,
+      babyMapping: mapping,
     });
+    const existingLegacy = activeBaby
+      ? toLegacyState([activeBaby], existingRecords || [], activeBaby.id, 'light', {})
+      : { babies: [], entries: [], measures: [], appointments: [], observations: [], sleepTimers: {} };
+    const reconciliation = UniversalMigration.reconcileStates(existingLegacy, parsed, {
+      babyMapping: mapping,
+      allowCreateBabies: false,
+    });
+    const unresolvedBabies = (parsed.sourceBabies || []).filter((sb: any) => sb.name && !mapping[sb.name]);
+    const hasBlockingIssues =
+      unresolvedBabies.length > 0 ||
+      (parsed.invalidRows && parsed.invalidRows.length > 0) ||
+      (reconciliation.report.conflicts && reconciliation.report.conflicts.length > 0) ||
+      !activeBaby?.id;
+
     universalMeta = {
       sourceFormat: parsed.sourceFormat,
-      warnings: parsed.warnings,
-      invalidRows: parsed.invalidRows,
+      warnings: parsed.warnings || [],
+      invalidRows: parsed.invalidRows || [],
+      unresolvedBabies,
+      reconciliation: reconciliation.report,
+      hasBlockingIssues,
     };
     sourceForPreview = {
       ...parsed.state,
-      active: targetId,
+      active: activeBaby?.id || null,
       babies: activeBaby
-        ? [{ id: activeBaby.id, name: activeBaby.name, birth: (activeBaby as any).birthDate || (activeBaby as any).birth || '2026-01-01T00:00', sex: activeBaby.sex || 'X', feeding: (activeBaby as any).feedingMode || (activeBaby as any).feeding || 'mixed', interval: (activeBaby as any).feedIntervalMin || (activeBaby as any).interval || 180 }]
-        : [{ id: targetId, name: parsed.sourceBabies?.[0]?.name || 'Imported Baby', birth: '2026-01-01T00:00', sex: 'X', feeding: 'mixed', interval: 180 }],
+        ? [{
+            id: activeBaby.id,
+            name: activeBaby.name,
+            birth: (activeBaby as any).birthDate || (activeBaby as any).birth || '',
+            sex: activeBaby.sex || 'X',
+            feeding: (activeBaby as any).feedingMode || (activeBaby as any).feeding || 'mixed',
+            interval: (activeBaby as any).feedIntervalMin || (activeBaby as any).interval || 180,
+          }]
+        : [],
     };
   }
   const preview = await LegacyMigration.previewLegacyMigration(sourceForPreview, {
@@ -285,7 +315,14 @@ export async function previewLegacyBackupImport(
     defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Lisbon',
     resolutions: resolutions || {},
   });
-  return universalMeta ? { ...preview, universalMeta } : preview;
+  if (universalMeta) {
+    return {
+      ...preview,
+      requiresResolution: Boolean(preview.requiresResolution || universalMeta.hasBlockingIssues),
+      universalMeta,
+    };
+  }
+  return preview;
 }
 
 export function parseLocalDocument(text: string, baby: BabyProfile | null) {
