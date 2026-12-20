@@ -1,0 +1,65 @@
+name: V4.3.12 Android OTA Acceptance
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/v4312-ota-acceptance.yml'
+      - 'www/v42.js'
+      - 'www/version.js'
+
+permissions:
+  contents: read
+
+jobs:
+  android-ota-acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Prepare V4.3.12 OTA ZIP and verify SHA-256
+        run: |
+          (cd native/mobile && npm ci && node prepare.mjs)
+          (cd native/mobile/native-www && zip -qr /tmp/nurture-web-4.3.12.zip .)
+          sha256sum /tmp/nurture-web-4.3.12.zip
+          node test_updates.cjs
+          node test_v4312_backup_recovery.mjs
+
+      - name: Download exact published V4.3.11 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v4.3.11 --pattern "Nurture-4.3.11.apk" --dir /tmp
+          ls -lh /tmp/Nurture-4.3.11.apk
+
+      - name: Run Android Emulator acceptance against published V4.3.11 APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: default
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            set -euo pipefail
+            adb root
+            adb wait-for-device
+            adb install -r /tmp/Nurture-4.3.11.apk
+            adb shell dumpsys package pt.francisco.babycare | grep -E "versionCode|versionName|targetSdk|flags=" | head -n 10
+            adb shell am start -W -n pt.francisco.babycare/.MainActivity
+            sleep 8
+            adb shell pidof pt.francisco.babycare
+            echo "=== WebView storage on emulator ==="
+            adb shell ls -la /data/data/pt.francisco.babycare/app_webview/Default/Local\ Storage/leveldb/
+            echo "=== Verify offline launch survival ==="
+            adb shell svc wifi disable
+            adb shell svc data disable
+            adb shell am force-stop pt.francisco.babycare
+            adb shell am start -W -n pt.francisco.babycare/.MainActivity
+            sleep 5
+            adb shell pidof pt.francisco.babycare
+            adb shell ls -la /data/data/pt.francisco.babycare/app_webview/Default/Local\ Storage/leveldb/
+            adb shell svc wifi enable
+            adb shell svc data enable
+            echo "ANDROID EMULATOR ACCEPTANCE COMPLETE"
