@@ -112,6 +112,21 @@ await test('Encrypted export via installed native bridge regex (.vault.csv), zer
   const recoveredJson = Buffer.from(exportedBase64, 'base64').toString('utf8');
   const recoveredState = await FCVault.open(JSON.parse(recoveredJson), PASS);
   assert.equal(sha256(recoveredState), originalHash, 'Decrypted state must match original SHA-256 hash');
+  // Verify full historical integrity: babies/profile settings, entries, measures, appointments, observations, sleepTimers
+  assert.equal(recoveredState.version, 1);
+  assert.equal(recoveredState.active, syntheticState.active);
+  assert.equal(recoveredState.theme, syntheticState.theme);
+  assert.deepEqual(recoveredState.babies, syntheticState.babies);
+  assert.deepEqual(recoveredState.entries, syntheticState.entries);
+  assert.deepEqual(recoveredState.measures, syntheticState.measures);
+  assert.deepEqual(recoveredState.appointments, syntheticState.appointments);
+  assert.deepEqual(recoveredState.observations, syntheticState.observations);
+  assert.deepEqual(recoveredState.sleepTimers, syntheticState.sleepTimers);
+  // Verify V5.4.2 legacy migration contract (exact V4.3 schema keys & types)
+  for (const k of ['babies', 'entries', 'measures', 'appointments', 'observations']) {
+    assert.ok(Array.isArray(recoveredState[k]), `V5.4.2 migration requires array ${k}`);
+  }
+  assert.equal(typeof recoveredState.sleepTimers, 'object');
 });
 
 await test('Cancelled sharing and interrupted native export never report success', async () => {
