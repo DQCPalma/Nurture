@@ -21,7 +21,7 @@ jobs:
 
       - name: Prepare V4.3.12 OTA ZIP and verify SHA-256
         run: |
-          node native/mobile/prepare.mjs
+          (cd native/mobile && npm ci && node prepare.mjs)
           (cd native/mobile/native-www && zip -qr /tmp/nurture-web-4.3.12.zip .)
           sha256sum /tmp/nurture-web-4.3.12.zip
           node test_updates.cjs
