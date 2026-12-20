@@ -5,6 +5,7 @@ import FCVault from '@www/vault42.js';
 import Intelligence from '@www/intelligence.js';
 import Extended from '@www/extended.js';
 import LegacyMigration from '@v44/migration/legacyMigration.js';
+import UniversalMigration from '@v44/migration/universalReconciliation.js';
 import Platform from '@v44/platform/adapters.js';
 import type { BabyProfile, CareRecordItem } from '../types';
 import { localDateKey } from './nurtureHelpers';
@@ -249,17 +250,42 @@ export async function exportEncryptedBackup(
 }
 
 export async function previewLegacyBackupImport(
-  rawJsonText: string,
+  rawText: string,
   password: string,
-  resolutions: Record<string, any>
+  resolutions: Record<string, any>,
+  activeBaby?: BabyProfile | null
 ) {
-  const parsed = JSON.parse(rawJsonText);
-  return LegacyMigration.previewLegacyMigration(parsed, {
+  const trimmed = String(rawText || '').trim();
+  let sourceForPreview: any;
+  let universalMeta: any = null;
+  if (trimmed.startsWith('{')) {
+    sourceForPreview = JSON.parse(trimmed);
+  } else {
+    const targetId = activeBaby?.id || 'csv-target-baby';
+    const parsed = await UniversalMigration.parseUniversalSource(trimmed, {
+      targetBabyId: targetId,
+      babyMapping: activeBaby?.name ? { [activeBaby.name]: targetId, '*': targetId } : { '*': targetId },
+    });
+    universalMeta = {
+      sourceFormat: parsed.sourceFormat,
+      warnings: parsed.warnings,
+      invalidRows: parsed.invalidRows,
+    };
+    sourceForPreview = {
+      ...parsed.state,
+      active: targetId,
+      babies: activeBaby
+        ? [{ id: activeBaby.id, name: activeBaby.name, birth: (activeBaby as any).birthDate || (activeBaby as any).birth || '2026-01-01T00:00', sex: activeBaby.sex || 'X', feeding: (activeBaby as any).feedingMode || (activeBaby as any).feeding || 'mixed', interval: (activeBaby as any).feedIntervalMin || (activeBaby as any).interval || 180 }]
+        : [{ id: targetId, name: parsed.sourceBabies?.[0]?.name || 'Imported Baby', birth: '2026-01-01T00:00', sex: 'X', feeding: 'mixed', interval: 180 }],
+    };
+  }
+  const preview = await LegacyMigration.previewLegacyMigration(sourceForPreview, {
     password: password || undefined,
     vault: FCVault,
     defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Lisbon',
     resolutions: resolutions || {},
   });
+  return universalMeta ? { ...preview, universalMeta } : preview;
 }
 
 export function parseLocalDocument(text: string, baby: BabyProfile | null) {

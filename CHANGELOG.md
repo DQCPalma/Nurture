@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.5.1-rc.1 — Unified Execution & Final Migration Gate (not deployed to production)
+
+- **Exact V4.3.11 CSV & Reconciliation (`src/v44/migration/universalReconciliation.js`):** Added full support for exact V4.3.11 Detailed, Growth, and Appointments CSV headers, UTF-8 BOM, quoted semicolon fields, Portuguese decimal commas, separate `Data`/`Hora`, `Europe/Lisbon` DST ambiguity flagging, date-only measurements without inventing times, PT record types/methods, `Sim`/`Não`/`Pouco`/`Duvidoso`/`Não registado`, stool color/consistency/temperature/provenance, malformed row capture, explicit source-to-target baby identity mapping (never matching by name alone), full-field duplicate vs conflict detection, daily-summary rejection, and PDF-assisted review (`tests/v55_universal_migration.mjs` 5/5 PASS).
+- **UI Migration Wizard (`app-v45/src/components/ParityTools.tsx` & `parityBridge.ts`):** Integrated `universalReconciliation.js` directly into the existing 8-step migration wizard (accepting `.fcbackup`, `.vault.csv`, `.json`, `.csv`).
+
 ## 5.5.0-rc.1 — Unified Edition (not deployed to production)
 
 - **Master Architecture (`docs/NURTURE_MASTER_ARCHITECTURE.md`):** Single source of truth covering GitHub branches/PRs, Supabase slot allocation (Slot 1 Nurture prod, Slot 2 ready to pause `nurture-staging` for NUMA), Cloudflare Pages, cross-platform readiness matrix, local Supabase setup, and 7 mandatory approval gates.

@@ -117,7 +117,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
 
   async function runPreviewWithResolutions(nextRes = resolutionState) {
     try {
-      const prev = await previewLegacyBackupImport(importText, importPass, nextRes);
+      const prev = await previewLegacyBackupImport(importText, importPass, nextRes, activeBaby);
       setImportPreview(prev);
       setToolMsg(
         t('parity_preview_counts', { babies: prev.counts.babies, records: prev.counts.totalRecords, issues: prev.blockingIssues.length })
@@ -221,7 +221,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
           <label htmlFor="imp-json">{t('parity_import_backup')}</label>
           <input
             type="file"
-            accept=".json,.fcbackup,application/json"
+            accept=".json,.fcbackup,.csv,application/json,text/csv"
             onChange={async (e) => {
               const f = e.target.files?.[0];
               if (f) {

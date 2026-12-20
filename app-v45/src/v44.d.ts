@@ -120,3 +120,8 @@ declare module '@v44/sync/recordMapping.js' {
   const RecordMapping: any;
   export default RecordMapping;
 }
+
+declare module '@v44/migration/universalReconciliation.js' {
+  const mod: any;
+  export default mod;
+}
