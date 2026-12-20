@@ -61,6 +61,9 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
   const [vaultPass, setVaultPass] = useState('');
   const [importPass, setImportPass] = useState('');
   const [importText, setImportText] = useState('');
+  const [importFileNames, setImportFileNames] = useState<string[]>([]);
+  const [importSourceHash, setImportSourceHash] = useState('');
+  const [explicitBabyMapping, setExplicitBabyMapping] = useState<Record<string, string>>({});
   const [reconciliationReport, setReconciliationReport] = useState<any>(null);
   const [notifPrefs, setNotifPrefs] = useState(() => {
     try {
@@ -85,6 +88,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
   useEffect(() => {
     setAuthorizeImport(false);
     setImportPreview(null);
+    setExplicitBabyMapping({});
   }, [activeBaby?.id]);
   const [docText, setDocText] = useState('');
   const [docEngine, setDocEngine] = useState('');
@@ -119,11 +123,11 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
     }
   }
 
-  async function runPreviewWithResolutions(nextRes = resolutionState) {
+  async function runPreviewWithResolutions(nextRes = resolutionState, nextBabyMap = explicitBabyMapping) {
     try {
-      const prev = await previewLegacyBackupImport(importText, importPass, nextRes, activeBaby, records);
+      const prev = await previewLegacyBackupImport(importText, importPass, nextRes, activeBaby, records, nextBabyMap);
       setAuthorizeImport(false);
-      setImportPreview(prev);
+      setImportPreview({ ...prev, sourceHash: importSourceHash, targetBabyId: activeBaby?.id || null });
       const uIssues = (prev.universalMeta?.invalidRows?.length || 0) + (prev.universalMeta?.unresolvedBabies?.length || 0) + (prev.universalMeta?.reconciliation?.conflicts?.length || 0);
       setToolMsg(
         t('parity_preview_counts', { babies: prev.counts.babies, records: prev.counts.totalRecords, issues: prev.blockingIssues.length + uIssues })
@@ -145,6 +149,11 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
 
   async function handleExecuteImport() {
     if (!importPreview || !authorizeImport || importPreview.requiresResolution) return;
+    if (importPreview.sourceHash !== importSourceHash || importPreview.targetBabyId !== (activeBaby?.id || null)) {
+      setAuthorizeImport(false);
+      setToolMsg('Source or destination changed; re-run preview before importing.');
+      return;
+    }
     const report = await onImportAuthorizedPlan(importPreview);
     setReconciliationReport(report);
     if (report?.reconciled) {
@@ -227,17 +236,32 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
           <label htmlFor="imp-json">{t('parity_import_backup')}</label>
           <input
             type="file"
+            multiple
             accept=".json,.fcbackup,.csv,application/json,text/csv"
             onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (f) {
-                setImportText(await f.text());
+              const files = Array.from(e.target.files || []);
+              if (files.length) {
+                const texts = await Promise.all(files.map((f) => f.text()));
+                const combined = texts[0] || '';
+                const names = files.map((f) => f.name);
+                let h = 2166136261;
+                const sig = names.join('|') + '::' + texts.join('\n---\n');
+                for (let i = 0; i < sig.length; i++) { h ^= sig.charCodeAt(i); h = Math.imul(h, 16777619); }
+                setImportFileNames(names);
+                setImportSourceHash((h >>> 0).toString(16).padStart(8, '0'));
+                setImportText(combined);
+                setExplicitBabyMapping({});
                 setResolutionState({ timezoneMap: {}, rekeyIds: {}, reassignOrphanBaby: {}, correctedTimestamps: {}, babyNameDecisions: {} });
                 setAuthorizeImport(false);
                 setImportPreview(null);
               }
             }}
           />
+          {importFileNames.length > 0 && (
+            <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+              {importFileNames.join(', ')} · hash <code>{importSourceHash}</code>
+            </p>
+          )}
           <input
             id="imp-pass"
             type="password"
@@ -257,6 +281,34 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
               <p className="muted" style={{ margin: '0 0 8px' }}>
                 {t('parity_preview_counts', { babies: importPreview.counts.babies, records: importPreview.counts.totalRecords, issues: importPreview.blockingIssues.length })}
               </p>
+              {importPreview.universalMeta && (
+                <div style={{ marginBottom: 10, fontSize: 12 }}>
+                  <p className="muted" style={{ margin: '0 0 4px' }}>
+                    Format: <b>{importPreview.universalMeta.sourceFormat}</b> · Duplicates excluded: <b>{(importPreview.universalMeta.reconciliation?.skippedDuplicates?.entries || 0) + (importPreview.universalMeta.reconciliation?.skippedDuplicates?.measures || 0) + (importPreview.universalMeta.reconciliation?.skippedDuplicates?.appointments || 0)}</b> · Conflicts: <b>{importPreview.universalMeta.reconciliation?.conflicts?.length || 0}</b> · Invalid rows: <b>{importPreview.universalMeta.invalidRows?.length || 0}</b>
+                  </p>
+                  {(importPreview.universalMeta.unresolvedBabies || []).map((sb: any) => (
+                    <div key={sb.name} className="row" style={{ gap: 8, marginTop: 6, alignItems: 'center' }}>
+                      <span>Map source baby <b>{sb.name}</b> →</span>
+                      <select
+                        value={explicitBabyMapping[sb.name] || ''}
+                        onChange={(e) => {
+                          const nextMap = { ...explicitBabyMapping, [sb.name]: e.target.value };
+                          setExplicitBabyMapping(nextMap);
+                          runPreviewWithResolutions(resolutionState, nextMap);
+                        }}
+                      >
+                        <option value="">Select target baby…</option>
+                        {babies.map((b) => (
+                          <option key={b.id} value={b.id}>{b.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                  {(importPreview.universalMeta.warnings || []).map((w: string, i: number) => (
+                    <p key={i} className="muted" style={{ margin: '4px 0 0', color: 'var(--warn, #b45309)' }}>⚠ {w}</p>
+                  ))}
+                </div>
+              )}
 
               {/* Concrete record-specific resolution inputs (never mere acknowledgement) */}
               {importPreview.warnings.filter((w: any) => w.severity !== 'info').length > 0 && (
