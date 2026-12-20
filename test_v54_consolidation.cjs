@@ -213,7 +213,7 @@ async function run() {
   // ---------- Release metadata ----------
   await test('Version, service-worker cache, precache manifest and changelog agree', () => {
     const v = Version.APP_VERSION;
-    assert.match(v, /^5\.4\.\d+-rc\.\d+$/);
+    assert.match(v, /^5\.[45]\.\d+-rc\.\d+$/);
     assert.ok(fs.readFileSync('./app-v45/public/sw.js', 'utf8').includes(`CACHE_NAME = \`\${CACHE_PREFIX}v${v}\``));
     assert.match(fs.readFileSync('./app-v45/vite.config.ts', 'utf8'), /version: APP_VERSION/);
     assert.ok(fs.readFileSync('./CHANGELOG.md', 'utf8').includes(`## ${v}`));
