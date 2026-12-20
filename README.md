@@ -17,8 +17,11 @@ The local standalone HTML preview does not create server accounts. Keep the exis
 
 | Path | Purpose |
 |---|---|
-| `www/` | Web/PWA, UI, local rules, growth references, sync, backup |
-| `server.py` | Python/SQLite private family API |
+| `www/` | Current V4.3.x Web/PWA, UI, local rules, growth references, sync, backup |
+| `src/v44/` | V4.4 modular boundaries (domain, legacy migration, persistence, auth, incremental sync) |
+| `supabase/` | V4.4 Supabase/PostgreSQL schema, RLS policies, incremental sync RPCs, SQL security tests |
+| `demo/` | Synthetic-data browser demo builder (`demo/dist` + V4.4 demo at `demo/dist/v44/`) |
+| `server.py` | Python/SQLite private family API (coexists with V4.4 cloud foundation) |
 | `native/windows/` | Electron wrapper |
 | `native/mobile/` | Capacitor wrapper |
 | `deploy/` | Private server configuration |
