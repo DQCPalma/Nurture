@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.5.0-rc.1 — Unified Edition (not deployed to production)
+
+- **Master Architecture (`docs/NURTURE_MASTER_ARCHITECTURE.md`):** Single source of truth covering GitHub branches/PRs, Supabase slot allocation (Slot 1 Nurture prod, Slot 2 ready to pause `nurture-staging` for NUMA), Cloudflare Pages, cross-platform readiness matrix, local Supabase setup, and 7 mandatory approval gates.
+- **Universal Migration & Reconciliation (`src/v44/migration/universalReconciliation.js`):** Authoritative `.fcbackup` / `.vault.csv` / legacy JSON + supplemental Detailed/Growth/Appointments CSV support with daily-summary rejection, zero-vs-missing-vs-unknown fidelity, duplicate prevention, conflict detection, and reconciliation reports (`tests/v55_universal_migration.mjs` 5/5 PASS).
+- **Centralized Release Manifest (`release-manifest.json`):** Tracks version `5.5.0-rc.1`, schema compatibility (`0001`–`0009`), platform readiness, legacy V4.3.12 recovery metadata, and rollback target (`07a8f3ba`).
+- **Consolidated Cross-Platform Shell:** Synchronized `version.js` and `sw.js` to `5.5.0-rc.1`; isolated synthetic demo deployed at `preview-v55-synthetic.nurture-beta.pages.dev` (zero Supabase URLs/keys).
+
 ## 5.4.2-rc.1 — Hosted staging validation (not deployed to production)
 
 - **Hosted staging (`nurture-staging` / `pbdzcvbwpjlydufwogik`):** applied 11 production-compatible migrations (`202612090001`–`202612100009`); migration `0010` and Edge Functions remain undeployed.
