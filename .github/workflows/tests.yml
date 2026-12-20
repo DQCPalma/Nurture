@@ -44,6 +44,7 @@ jobs:
           node test_v52_growth_dev.cjs
           node test_v53_family.cjs
           node test_v54_consolidation.cjs
+          node tests/v55_universal_migration.mjs
 
   v45-postgres-rls:
     runs-on: ubuntu-latest
