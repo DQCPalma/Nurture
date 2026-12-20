@@ -1,6 +1,10 @@
 name: V4.3.12 Android OTA Acceptance
 on:
-  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/v4312-ota-acceptance.yml'
+      - 'www/v42.js'
+      - 'www/version.js'
 
 permissions:
   contents: read
