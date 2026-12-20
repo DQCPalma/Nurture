@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Platform from '@v44/platform/adapters.js';
 import Version from '@v44/version.js';
 import Reminders from '@v44/notifications/reminderEngine.js';
@@ -82,6 +82,10 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
   }>({ timezoneMap: {}, rekeyIds: {}, reassignOrphanBaby: {}, correctedTimestamps: {}, babyNameDecisions: {} });
   const [authorizeImport, setAuthorizeImport] = useState(false);
   const [importPreview, setImportPreview] = useState<any>(null);
+  useEffect(() => {
+    setAuthorizeImport(false);
+    setImportPreview(null);
+  }, [activeBaby?.id]);
   const [docText, setDocText] = useState('');
   const [docEngine, setDocEngine] = useState('');
   const [docBusy, setDocBusy] = useState(false);

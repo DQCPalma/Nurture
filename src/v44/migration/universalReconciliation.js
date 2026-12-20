@@ -431,6 +431,7 @@
       }
     }
 
+    const addedItems = { entries: [], measures: [], appointments: [], observations: [] };
     function mergeCollection(key, keyFn, exactEqFn) {
       const out = [...(existing[key] || [])];
       const byId = new Map(out.map((x) => [x.id, x]));
@@ -450,6 +451,7 @@
           }
         } else {
           out.push(item);
+          addedItems[key].push(item);
           byId.set(item.id, item);
           bySlot.set(slot, item);
           report.added[key]++;
@@ -468,7 +470,7 @@
       observations: mergeCollection('observations', (o) => `${o.baby}|${o.at}|${o.note}`, (a, b) => (a.note || '') === (b.note || '')),
     };
 
-    return { merged, report };
+    return { merged, addedItems, report };
   }
 
   return {

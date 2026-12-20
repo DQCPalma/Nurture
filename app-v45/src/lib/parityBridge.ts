@@ -263,13 +263,10 @@ export async function previewLegacyBackupImport(
   if (trimmed.startsWith('{')) {
     sourceForPreview = JSON.parse(trimmed);
   } else {
-    // Require explicit source-to-target baby mapping (no wildcard '*', no fabricated birth dates)
+    // Require explicit source-to-target baby mapping (never match by name alone, never fabricate birth dates)
     const mapping: Record<string, string> = { ...(explicitBabyMapping || {}) };
-    if (activeBaby?.id && activeBaby?.name && !mapping[activeBaby.name]) {
-      mapping[activeBaby.name] = activeBaby.id;
-    }
     const parsed = await UniversalMigration.parseUniversalSource(trimmed, {
-      targetBabyId: activeBaby?.id || null,
+      targetBabyId: null,
       babyMapping: mapping,
     });
     const existingLegacy = activeBaby
@@ -294,8 +291,9 @@ export async function previewLegacyBackupImport(
       reconciliation: reconciliation.report,
       hasBlockingIssues,
     };
+    // Exclude confirmed duplicates from the actual import plan
     sourceForPreview = {
-      ...parsed.state,
+      version: 1,
       active: activeBaby?.id || null,
       babies: activeBaby
         ? [{
@@ -307,6 +305,11 @@ export async function previewLegacyBackupImport(
             interval: (activeBaby as any).feedIntervalMin || (activeBaby as any).interval || 180,
           }]
         : [],
+      entries: reconciliation.addedItems.entries,
+      measures: reconciliation.addedItems.measures,
+      appointments: reconciliation.addedItems.appointments,
+      observations: reconciliation.addedItems.observations,
+      sleepTimers: {},
     };
   }
   const preview = await LegacyMigration.previewLegacyMigration(sourceForPreview, {

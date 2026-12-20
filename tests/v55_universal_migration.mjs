@@ -115,4 +115,50 @@ await test('Empty CSV, Daily Summary rejection, Encrypted .vault.csv + sleepTime
   assert.equal(pdfReview.candidates[0].provenance, 'pdf_assisted_review');
 });
 
+await test('Multi-file reconciliation + actual persistence (incrementalSync) excludes duplicates and preserves fields', async () => {
+  const Persistence = require('../src/v44/persistence/localAdapter.js');
+  const Sync = require('../src/v44/sync/incrementalSync.js');
+  const Mapping = require('../src/v44/sync/recordMapping.js');
+
+  const csvDetailed = [
+    '\uFEFFBebé;Data;Hora;Dia;Idade (dias);Tipo;Descrição;Método;Quantidade (ml);Duração (min);Xixi;Cocó;Cor;Consistência;Temperatura (°C);Nota;Origem',
+    'Synthetic Baby;2026-12-19;09:15;Sáb;201;Alimentação;Leite;Fórmula;140;;Sim;Pouco;Amarelo;Pastoso;"36,6";Multi-file feed;local',
+  ].join('\n');
+  const csvGrowth = [
+    '\uFEFFBebé;Data;Idade (dias);Peso (g);Comprimento (cm);Perímetro cefálico (cm);Peso · percentil OMS;Comprimento · percentil OMS;PC · percentil OMS;Nota',
+    'Synthetic Baby;2026-12-19;201;7700;"67,4";"43,5";57;62;51;Multi-file growth',
+  ].join('\n');
+
+  const mapping = { 'Synthetic Baby': 'b1' };
+  const p1 = await U.parseUniversalSource(csvDetailed, { babyMapping: mapping });
+  const r1 = U.reconcileStates(fullState, p1, { babyMapping: mapping, allowCreateBabies: false });
+  const p2 = await U.parseUniversalSource(csvGrowth, { babyMapping: mapping });
+  const r2 = U.reconcileStates(r1.merged, p2, { babyMapping: mapping, allowCreateBabies: false });
+
+  assert.equal(r1.addedItems.entries.length, 1);
+  assert.equal(r2.addedItems.measures.length, 1);
+
+  // Persist into actual incrementalSync engine
+  const store = Persistence.createMemoryAdapter();
+  const engine = Sync.createIncrementalSyncEngine({ persistence: store, namespace: 'acct:synth:fam:f1' });
+  for (const e of r1.addedItems.entries) {
+    await engine.mutateAndEnqueue({
+      collection: 'care_records',
+      recordId: e.id,
+      action: 'upsert',
+      payload: Mapping.buildRecordPayload({ collection: 'care_records', babyId: e.baby, type: e.type, at: e.at, method: e.method, ml: e.ml, note: e.note }, 'Synthetic'),
+      idempotencyKey: `mig-${e.id}`,
+    });
+  }
+  const mapped = Mapping.mapEngineRecords(engine);
+  assert.equal(mapped.records.length, 1);
+  assert.equal(mapped.records[0].ml, 140);
+  assert.equal(mapped.records[0].at, '2026-12-19T09:15');
+
+  // Re-importing same file produces 0 addedItems (duplicates excluded from import plan)
+  const r1Again = U.reconcileStates(r2.merged, p1, { babyMapping: mapping, allowCreateBabies: false });
+  assert.equal(r1Again.addedItems.entries.length, 0);
+  assert.equal(r1Again.report.skippedDuplicates.entries, 1);
+});
+
 console.log(`\nALL V5.5.1 UNIVERSAL MIGRATION TESTS PASSED (${passed}/${passed})`);
