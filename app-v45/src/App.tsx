@@ -12,6 +12,7 @@ import { AccountLifecycle, PushControls, VersionCard, WhatsNewDialog } from './c
 import { NutritionDashboard } from './components/NutritionDashboard';
 const FamilyHub = React.lazy(() => import('./components/FamilyHub').then((m) => ({ default: m.FamilyHub })));
 const CompanionHub = React.lazy(() => import('./components/CompanionHub').then((m) => ({ default: m.CompanionHub })));
+import { ExpectingOnboardingCard } from './components/ExpectingOnboardingCard';
 import RecordMapping from '@v44/sync/recordMapping.js';
 import FamilyEngine from '@v44/family/familyEngine.js';
 // The two large hubs load on first use; the service worker precaches their chunks for offline use.
@@ -1359,6 +1360,7 @@ export function App() {
                 </header>
 
                 {/* Babies */}
+                <ExpectingOnboardingCard />
                 <section className="card">
                   <div className="card-head">
                     <h2 className="card-title">Perfis de bebé ({babies.length})</h2>

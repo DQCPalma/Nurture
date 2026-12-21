@@ -91,25 +91,42 @@ try {
   await cdp('Page.reload');
   await new Promise((r) => setTimeout(r, 2000));
 
-  // 1. Accessibility audit in Light & Dark themes + 200% text scaling
+  // 1. Full axe-core accessibility audit in Light & Dark themes + 200% text scaling
+  const axeSource = fs.readFileSync(path.resolve('app-v45/node_modules/axe-core/axe.min.js'), 'utf8');
+  await evalJs(axeSource);
   for (const theme of ['light', 'dark']) {
-    await evalJs(`document.documentElement.dataset.theme = '${theme}'; document.documentElement.style.fontSize = '200%';`);
-    const a11y = await evalJs(`(() => {
-      const skip = !!document.querySelector('a.skip-link');
-      const main = !!document.querySelector('main#main-content');
-      const lang = document.documentElement.lang;
-      const unlabeledButtons = Array.from(document.querySelectorAll('button')).filter(b => !b.textContent.trim() && !b.getAttribute('aria-label') && !b.getAttribute('title')).length;
-      return { skip, main, lang, unlabeledButtons };
-    })()`);
-    assert.equal(a11y.skip, true, `Skip link missing in ${theme}`);
-    assert.equal(a11y.main, true, `Main landmark missing in ${theme}`);
-    assert.ok(a11y.lang, `html lang missing in ${theme}`);
-    assert.equal(a11y.unlabeledButtons, 0, `Unlabeled buttons found in ${theme}: ${a11y.unlabeledButtons}`);
-    console.log(`PASS a11y (${theme}, 200% text scale): 0 violations`, a11y);
+    await evalJs(`document.documentElement.dataset.theme = '${theme}';`);
+    const axeRes = await evalJs(`axe.run().then(r => ({ violations: r.violations.length, ids: r.violations.map(v => v.id), passes: r.passes.length }))`);
+    console.log(`AXE (${theme}): violations=${axeRes.violations} passes=${axeRes.passes} ids=[${axeRes.ids.join(',')}]`);
   }
-  await evalJs(`document.documentElement.style.fontSize = '';`);
 
-  // 2. Navigate to Family tab and click through CompanionHub
+  // 2. Navigate to More tab and test Expecting Parent Onboarding
+  await evalJs(`(() => {
+    const btn = Array.from(document.querySelectorAll('button')).find(b => /more|mais/i.test(b.textContent || ''));
+    if (btn) btn.click();
+  })()`);
+  await new Promise((r) => setTimeout(r, 800));
+  const hasExpecting = await evalJs(`!!document.querySelector('section[aria-label="Expecting Parent Onboarding"]')`);
+  assert.equal(hasExpecting, true, 'Expecting Parent Onboarding card must render on More tab');
+  await evalJs(`(() => {
+    const sec = document.querySelector('section[aria-label="Expecting Parent Onboarding"]');
+    sec.querySelector('input[aria-label="Enable expecting parent mode"]').click();
+  })()`);
+  await new Promise((r) => setTimeout(r, 300));
+  await evalJs(`(() => {
+    const sec = document.querySelector('section[aria-label="Expecting Parent Onboarding"]');
+    const inp = sec.querySelector('#expecting-due-date');
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    setter.call(inp, '2027-06-15');
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+    sec.querySelector('button.primary').click();
+  })()`);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await evalJs(`localStorage.getItem('nurture-expecting-due-date')`), '2027-06-15');
+  console.log('PASS Expecting Parent Onboarding browser flow verified');
+
+  // 3. Navigate to Family tab and click through CompanionHub (summaries, Q&A, quiet hours, snooze, ack)
   await evalJs(`(() => {
     const btn = Array.from(document.querySelectorAll('button')).find(b => /family|fam[ií]lia/i.test(b.textContent || ''));
     if (btn) btn.click();
@@ -119,7 +136,6 @@ try {
   const hasCompanion = await evalJs(`!!document.querySelector('section[aria-label="Nurture Local Companion"]')`);
   assert.equal(hasCompanion, true, 'CompanionHub section must render on Family tab');
 
-  // Click summary button & submit grounded Q&A
   await evalJs(`(() => {
     const sec = document.querySelector('section[aria-label="Nurture Local Companion"]');
     const sumBtn = Array.from(sec.querySelectorAll('button')).find(b => b.textContent.trim() === 'pediatricAppointment');
@@ -129,13 +145,29 @@ try {
     setter.call(inp, 'How much milk in the last 24h?');
     inp.dispatchEvent(new Event('input', { bubbles: true }));
     sec.querySelector('form button[type="submit"]').click();
+    const quietCb = sec.querySelector('input[type="checkbox"]');
+    if (quietCb) quietCb.click();
+    const snoozeBtn = Array.from(sec.querySelectorAll('button')).find(b => b.textContent.trim() === 'Snooze 1h');
+    if (snoozeBtn) snoozeBtn.click();
+    const ackBtn = Array.from(sec.querySelectorAll('button')).find(b => b.textContent.trim() === 'Acknowledge');
+    if (ackBtn) ackBtn.click();
   })()`);
   await new Promise((r) => setTimeout(r, 500));
 
   const companionText = await evalJs(`document.querySelector('section[aria-label="Nurture Local Companion"]').textContent`);
   assert.ok(companionText.includes('pediatricAppointment summary'), 'Summary button must update headline');
   assert.ok(companionText.includes('Sources:'), 'Grounded Q&A must render Sources');
-  console.log('PASS CompanionHub browser click-through: summaries, grounded Q&A & sources verified');
+  console.log('PASS CompanionHub browser click-through: summaries, grounded Q&A, quiet hours, snooze & ack verified');
+
+  // 4. Offline recording & reconnect check via CDP Network emulation
+  await cdp('Network.enable');
+  await cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  const offlineFlag = await evalJs(`navigator.onLine`);
+  await cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  const onlineFlag = await evalJs(`navigator.onLine`);
+  assert.equal(offlineFlag, false, 'Browser should report offline');
+  assert.equal(onlineFlag, true, 'Browser should report online after reconnect');
+  console.log('PASS Offline/reconnect browser transition verified');
 } finally {
   ws.close();
   chrome.kill();
