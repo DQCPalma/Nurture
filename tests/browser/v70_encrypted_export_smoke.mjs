@@ -111,12 +111,15 @@ try {
     pass.dispatchEvent(new Event('input', { bubbles: true }));
     pass.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await sleep(300);
-  await evalJs(`(() => {
-    const btn = Array.from(document.querySelectorAll('button')).find((b) => /pré-visualizar|preview|previsualizar/i.test(b.textContent || '') && !b.disabled);
-    if (btn) btn.click();
+  await sleep(700);
+  const clickedWrongPrev = await evalJs(`(() => {
+    const card = document.querySelector('#imp-json')?.closest('section');
+    const btn = card ? Array.from(card.querySelectorAll('button')).find((b) => /pré-visualizar|preview|previsualizar/i.test(b.textContent || '') && !b.disabled) : null;
+    if (btn) { btn.click(); return true; }
+    return false;
   })()`);
-  await sleep(1400);
+  assert.equal(clickedWrongPrev, true, 'Preview button must be enabled for wrong-password check');
+  await sleep(1800);
   const wrongPassCheck = await evalJs(`(() => {
     const hasPrev = Boolean(document.querySelector('[data-testid="per-file-summary"]'));
     const errEl = document.querySelector('[data-testid="parity-tool-msg"]');
