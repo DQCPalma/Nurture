@@ -79,8 +79,12 @@ export function CompanionHub({
         <h2>Local Companion (V6.0/V6.1)</h2>
         <span className="pill">{AICompanion.ENGINE_META.honestLabel}</span>
       </div>
-      <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-        100% local deterministic rules · Zero external AI · Non-diagnostic. Facts, trends, and observations are strictly separated.
+      <p className="muted" style={{ fontSize: 12, marginTop: 4 }} data-testid="companion-emergency-banner">
+        {String(locale).startsWith('pt')
+          ? 'Este assistente local apenas lê registos guardados e não deteta emergências. Se o bebé parecer doente ou em perigo, liga para o 112 ou SNS 24 (808 24 24 24).'
+          : String(locale).startsWith('es')
+            ? 'Este asistente local solo lee registros guardados y no detecta emergencias. Si el bebé parece enfermo o en peligro, llama al 112 o a urgencias.'
+            : 'This local assistant only reads recorded logs and cannot recognize emergencies. If the baby seems unwell or in danger, call 112 / 911 or your local emergency services.'}
       </p>
 
       <div style={{ marginTop: 12 }}>

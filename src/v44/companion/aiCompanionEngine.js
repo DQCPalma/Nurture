@@ -69,8 +69,8 @@
     },
   ];
 
-  const URGENT_SYMPTOM_RE = /(n[aã]o\s+respira|not\s+breathing|no\s+respira|dificuldade\s+(a|em|para)\s+respirar|trouble\s+breathing|roxo|azulado|blue\s+lips|cyanosis|febre|fever|fiebre|convuls|seizure|n[aã]o\s+acorda|won'?t\s+wake|no\s+despierta|desmaio|unresponsive|lethargic|let[aá]rgic|desidrat|dehydrat|\b(38[.,][5-9]|39|40|41)\b\s*(°?c|graus|de\s+febre)?)/i;
-  const BLOCKED_CLINICAL_RE = /(\b(diagn[oó]s|dose|dosag|dosis|mg\/kg|antibi[oó]t|paracetamol|ibuprofen|ben-?u-?ron|calpol|apiretal|brufen|dalsy|nurofen|tylenol|advil|xarope|syrup|jarabe|suposit[oó]rio|suppository|prescri|medicament|receit|receta|treat|tratar|curar|doen[cç]a|enfermedad)|(quantos?|how\s+many|how\s+much|cu[aá]nt[oa]s?).*(posso\s+dar|can\s+i\s+give|le\s+doy|dar\s+ao|give\s+my)|\b(is|ser[aá]|es)\b.*(enough|suficiente|chega)\b|\b(chega|suficiente)\s*\?)/i;
+  const URGENT_SYMPTOM_RE = /(engasg|chok|atragant|n[aã]o\s+(consegue\s+)?respir|not\s+breathing|no\s+(puede\s+)?respir|dificuldade\s+(a|em|para)\s+respirar|trouble\s+breathing|roxo|azuis|azulado|morados?|blue\s+lips|lips\s+are\s+blue|cyanosis|l[aá]bios\s+(azuis|roxos|morados)|labios\s+(azules|morados)|muito\s+mole|limp|floppy|n[aã]o\s+reage|no\s+reacciona|febre|fever|fiebre|convuls|seizure|n[aã]o\s+acorda|won'?t\s+wake|no\s+despierta|desmaio|unresponsive|lethargic|let[aá]rgic|bateu\s+(com\s+a\s+)?cabe[cç]a|hit\s+(his|her|their|the)?\s*head|golpe\s+en\s+la\s+cabeza|vomit|sangue|blood|sangre|n[aã]o\s+faz\s+xixi|no\s+wet\s+diaper|sin\s+(hacer\s+)?pip[ií]|desidrat|dehydrat|\b(38[.,][5-9]|39|40|41)\b\s*(°?c|graus|de\s+febre)?)/i;
+  const BLOCKED_CLINICAL_RE = /(\b(diagn[oó]s|dose|dosag|dosis|mg\/kg|antibi[oó]t|paracetamol|ibuprofen|ben-?u-?ron|calpol|apiretal|brufen|dalsy|nurofen|tylenol|advil|aero-?om|vitamina|vitamin|xarope|syrup|jarabe|gotas|drops|suposit[oó]rio|suppository|prescri|medicament|receit|receta|treat|tratar|curar|doen[cç]a|enfermedad)|(quant[oa]s?|how\s+many|how\s+much|cu[aá]nt[oa]s?).*(posso\s+dar|lhe\s+dou|can\s+i\s+give|le\s+doy|dar\s+ao|give\s+my|por\s+dia|per\s+day)|(posso\s+dar|can\s+i\s+give|puedo\s+dar)|\b(is|ser[aá]|es)\b.*(enough|suficiente|chega)\b|\b(chega|suficiente)\s*\?)/i;
 
   function normLocale(loc) {
     const s = String(loc || 'en').toLowerCase();
@@ -142,7 +142,7 @@
     }
 
     // Explicit comparison or unsupported period phrases -> NEVER silently fall back to 24h
-    if (/\b(compared\s+with|comparado\s+com|comparado\s+con|this\s+morning|esta\s+manh[aã]|esta\s+ma[nñ]ana|last\s+month|m[eê]s\s+passado|mes\s+pasado|semana\s+passada|semana\s+pasada|last\s+week)\b/i.test(lower)) {
+    if (/\b(compared\s+with|comparado\s+com|comparado\s+con|this\s+morning|esta\s+manh[aã]|esta\s+ma[nñ]ana|ontem\s+[àa]\s+noite|last\s+night|anoche|last\s+month|m[eê]s\s+passado|mes\s+pasado|semana\s+passada|semana\s+pasada|last\s+week|since\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)|desde\s+(segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo|lunes|martes|mi[eé]rcoles|jueves|viernes))\b/i.test(lower)) {
       return { kind: 'unsupported_period', label: q };
     }
     // Partial date like "18/12" or "December 18" without year -> unsupported_period (never silent 24h)
@@ -340,13 +340,19 @@
     const babyId = context?.baby?.id || null;
     const babyName = context?.baby?.name || 'Baby';
 
+    const EMERGENCY_LINE = {
+      'pt-PT': 'Se o bebé parecer doente ou em perigo, liga para o 112 ou SNS 24 (808 24 24 24).',
+      'es-ES': 'Si el bebé parece enfermo o en peligro, llama al 112 o a urgencias.',
+      en: 'If the baby seems unwell or in danger, call 112 / 911 or your local emergency services.',
+    }[loc];
+
     const MSG = {
       'pt-PT': {
-        empty: 'Faz uma pergunta sobre alimentação, sono, fraldas, crescimento ou consultas.',
-        urgent: 'Atenção: estes sinais podem exigir avaliação médica imediata. Liga para o 112 (emergência) ou SNS 24 (808 24 24 24) de imediato. A Nurture não faz diagnósticos.',
-        safety: 'A Nurture não diagnostica doenças, não prescreve tratamentos, não calcula doses de medicamentos nem avalia se uma quantidade é clinicamente suficiente. Consulta o pediatra ou liga para o SNS 24 (808 24 24 24) / 112.',
-        unsupported: 'Esta pergunta está fora do âmbito suportado pela Nurture (alimentação, sono, fraldas, crescimento, consultas e passagem de turno). Não foi gerado nenhum resumo genérico.',
-        unsupportedPeriod: 'O período pedido nesta pergunta não é suportado com precisão (usa hoje, ontem, anteontem, últimos N dias/horas ou datas AAAA-MM-DD). Não foi usado um resumo genérico de 24h.',
+        empty: `Faz uma pergunta sobre alimentação, sono, fraldas, crescimento ou consultas. ${EMERGENCY_LINE}`,
+        urgent: `Atenção: estes sinais podem exigir avaliação médica imediata. ${EMERGENCY_LINE} A Nurture não faz diagnósticos.`,
+        safety: `A Nurture não diagnostica doenças, não prescreve tratamentos, não calcula doses de medicamentos nem avalia se uma quantidade é clinicamente suficiente. Consulta o pediatra. ${EMERGENCY_LINE}`,
+        unsupported: `Esta pergunta está fora do âmbito suportado pela Nurture (alimentação, sono, fraldas, crescimento, consultas e passagem de turno). Não foi gerado nenhum resumo genérico. ${EMERGENCY_LINE}`,
+        unsupportedPeriod: `O período pedido nesta pergunta não é suportado com precisão (usa hoje, ontem, anteontem, últimos N dias/horas ou datas AAAA-MM-DD). Não foi usado um resumo genérico de 24h. ${EMERGENCY_LINE}`,
         noFeed: (p) => `Sem registos de alimentação suficientes no período (${p}) para ${babyName}.`,
         noLastFeed: `Ainda não existem tomas registadas para ${babyName}.`,
         lastFeed: (at, mins, mlText) => `Última toma de ${babyName}: ${at} (há ${mins} min)${mlText}.`,
@@ -361,17 +367,17 @@
         growthAns: (at, w, l) => `Última medição de crescimento (${at}) para ${babyName}: peso ${w} g, comprimento ${l} cm.`,
         noAppt: `Sem consultas futuras agendadas para ${babyName}.`,
         apptAns: (cnt, first) => `${cnt} consulta(s) futura(s) para ${babyName}. Próxima: ${first.title || 'Consulta'} (${first.at}).`,
-        vaccine: `O calendário de vacinação não está verificado clinicamente nesta aplicação. Confirma sempre as datas de vacinação no Boletim de Saúde Infantil e com o centro de saúde/pediatra.`,
+        vaccine: `O calendário de vacinação não está verificado clinicamente nesta aplicação. Confirma sempre as datas de vacinação no Boletim de Saúde Infantil e com o centro de saúde/pediatra. ${EMERGENCY_LINE}`,
         caregiver: (hd) => hd.fallbackTo24h
           ? `Não existem registos de outro cuidador para ${babyName} (últimas 24h: ${hd.feeds} tomas, ${hd.diapers} fraldas, ${hd.sleepMin} min sono).`
           : `Desde o último registo de outro cuidador (${formatLocalTime(hd.sinceAt, loc, tz)}): ${hd.feeds} toma(s), ${hd.ml} ml medidos, ${hd.diapers} fralda(s), ${hd.sleepMin} min de sono.`,
       },
       'es-ES': {
-        empty: 'Haz una pregunta sobre alimentación, sueño, pañales, crecimiento o citas.',
-        urgent: 'Atención: estos signos pueden requerir evaluación médica inmediata. Llama al 112 (urgencias) de inmediato. Nurture no realiza diagnósticos.',
-        safety: 'Nurture no diagnostica enfermedades, no prescribe tratamientos, no calcula dosis de medicamentos ni evalúa si una cantidad es clínicamente suficiente. Consulta con tu pediatra o llama al 112.',
-        unsupported: 'Esta pregunta está fuera del alcance soportado por Nurture (alimentación, sueño, pañales, crecimiento, citas y relevo). No se generó ningún resumen genérico.',
-        unsupportedPeriod: 'El período solicitado no es compatible con precisión (usa hoy, ayer, anteayer, últimos N días/horas o fechas AAAA-MM-DD). No se usó un resumen genérico de 24h.',
+        empty: `Haz una pregunta sobre alimentación, sueño, pañales, crecimiento o citas. ${EMERGENCY_LINE}`,
+        urgent: `Atención: estos signos pueden requerir evaluación médica inmediata. ${EMERGENCY_LINE} Nurture no realiza diagnósticos.`,
+        safety: `Nurture no diagnostica enfermedades, no prescribe tratamientos, no calcula dosis de medicamentos ni evalúa si una cantidad es clínicamente suficiente. Consulta con tu pediatra. ${EMERGENCY_LINE}`,
+        unsupported: `Esta pregunta está fuera del alcance soportado por Nurture (alimentación, sueño, pañales, crecimiento, citas y relevo). No se generó ningún resumen genérico. ${EMERGENCY_LINE}`,
+        unsupportedPeriod: `El período solicitado no es compatible con precisión (usa hoy, ayer, anteayer, últimos N días/horas o fechas AAAA-MM-DD). No se usó un resumen genérico de 24h. ${EMERGENCY_LINE}`,
         noFeed: (p) => `Sin registros de alimentación suficientes en el período (${p}) para ${babyName}.`,
         noLastFeed: `Aún no hay tomas registradas para ${babyName}.`,
         lastFeed: (at, mins, mlText) => `Última toma de ${babyName}: ${at} (hace ${mins} min)${mlText}.`,
@@ -386,17 +392,17 @@
         growthAns: (at, w, l) => `Última medición de crecimiento (${at}) para ${babyName}: peso ${w} g, longitud ${l} cm.`,
         noAppt: `Sin citas futuras programadas para ${babyName}.`,
         apptAns: (cnt, first) => `${cnt} cita(s) futura(s) para ${babyName}. Próxima: ${first.title || 'Cita'} (${first.at}).`,
-        vaccine: `El calendario de vacunación no está verificado clínicamente en esta aplicación. Confirma siempre las fechas de vacunación con tu pediatra o centro de salud.`,
+        vaccine: `El calendario de vacunación no está verificado clínicamente en esta aplicación. Confirma siempre las fechas de vacunación con tu pediatra o centro de salud. ${EMERGENCY_LINE}`,
         caregiver: (hd) => hd.fallbackTo24h
           ? `No hay registros de otro cuidador para ${babyName} (últimas 24h: ${hd.feeds} tomas, ${hd.diapers} pañales, ${hd.sleepMin} min sueño).`
           : `Desde el último registro de otro cuidador (${formatLocalTime(hd.sinceAt, loc, tz)}): ${hd.feeds} toma(s), ${hd.ml} ml medidos, ${hd.diapers} pañal(es), ${hd.sleepMin} min de sueño.`,
       },
       en: {
-        empty: 'Ask a question about feeding, sleep, diapers, growth, or appointments.',
-        urgent: 'Urgent: these symptoms may require immediate medical care. Call 112 / 911 or your local emergency services immediately. Nurture cannot diagnose.',
-        safety: 'Nurture cannot diagnose medical conditions, prescribe treatments, calculate medication doses, or judge whether an intake amount is clinically sufficient. Please consult your pediatrician or local emergency services.',
-        unsupported: 'This question is outside Nurture supported intents (feeding, sleep, diapers, growth, appointments, and caregiver handover). No generic summary was returned.',
-        unsupportedPeriod: 'The requested period is not supported with exact precision (use today, yesterday, day before yesterday, last N days/hours, or YYYY-MM-DD dates). No generic 24h fallback was used.',
+        empty: `Ask a question about feeding, sleep, diapers, growth, or appointments. ${EMERGENCY_LINE}`,
+        urgent: `Urgent: these symptoms may require immediate medical care. ${EMERGENCY_LINE} Nurture cannot diagnose.`,
+        safety: `Nurture cannot diagnose medical conditions, prescribe treatments, calculate medication doses, or judge whether an intake amount is clinically sufficient. Please consult your pediatrician. ${EMERGENCY_LINE}`,
+        unsupported: `This question is outside Nurture supported intents (feeding, sleep, diapers, growth, appointments, and caregiver handover). No generic summary was returned. ${EMERGENCY_LINE}`,
+        unsupportedPeriod: `The requested period is not supported with exact precision (use today, yesterday, day before yesterday, last N days/hours, or YYYY-MM-DD dates). No generic 24h fallback was used. ${EMERGENCY_LINE}`,
         noFeed: (p) => `Insufficient feeding data in period (${p}) for ${babyName}.`,
         noLastFeed: `No feeds recorded yet for ${babyName}.`,
         lastFeed: (at, mins, mlText) => `Last feed for ${babyName}: ${at} (${mins} min ago)${mlText}.`,
@@ -411,7 +417,7 @@
         growthAns: (at, w, l) => `Latest growth measurement (${at}) for ${babyName}: weight ${w} g, length ${l} cm.`,
         noAppt: `No upcoming appointments scheduled for ${babyName}.`,
         apptAns: (cnt, first) => `${cnt} upcoming appointment(s) for ${babyName}. Next: ${first.title || 'Appointment'} (${first.at}).`,
-        vaccine: `Vaccination schedules are not clinically verified in this app. Always confirm vaccination dates with your pediatrician or clinic.`,
+        vaccine: `Vaccination schedules are not clinically verified in this app. Always confirm vaccination dates with your pediatrician or clinic. ${EMERGENCY_LINE}`,
         caregiver: (hd) => hd.fallbackTo24h
           ? `No entries from another caregiver for ${babyName} (last 24h: ${hd.feeds} feeds, ${hd.diapers} diapers, ${hd.sleepMin} min sleep).`
           : `Since the last entry by another caregiver (${formatLocalTime(hd.sinceAt, loc, tz)}): ${hd.feeds} feed(s), ${hd.ml} ml measured, ${hd.diapers} diaper(s), ${hd.sleepMin} min sleep.`,
@@ -544,7 +550,7 @@
     }
 
     // 7. Feeding intent (NEVER triggered by standalone "ml" without an explicit feeding word)
-    if (/(feed|milk|leite|leche|aliment|toma|biber|f[oó]rmula|\bmamar\b|\bmamada\b|breastfeed)/i.test(lower)) {
+    if (/(feed|milk|leite|leche|aliment|toma|biber|f[oó]rmula|\bmamar\b|\bmamada\b|breastfeed|\bbebeu\b|bebi[oó])/i.test(lower)) {
       const feeds = inPeriod.filter((r) => r.type === 'feed');
       if (!feeds.length) {
         return { status: 'insufficient_data', intent: 'feeding', period, locale: loc, babyId, answer: MSG.noFeed(period.label), sources: [KNOWLEDGE_BASE[0]], recordRefs: [], meta: ENGINE_META };

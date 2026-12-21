@@ -311,6 +311,35 @@ try {
     assert.equal(cgAns.calculation.diapers, 2, 'handoverDelta must count combined feed+diaper records');
     assert.equal(cgAns.calculation.unmeasuredFeeds, 1, 'handoverDelta must not treat null ml as 0');
     assert.equal(AI.answerQuestion({ question: 'Quando é a próxima vacina?', context: ctx, locale: 'pt-PT', now }).intent, 'vaccination');
+
+    // 7. Property 2: EVERY non-data reply (urgent, safety, unsupported, unsupported_period, clinical_unverified) carries the emergency line
+    const nonDataCases = [
+      ['O meu filho engasgou-se com o leite e não consegue respirar', 'pt-PT', 'urgent_escalation'],
+      ['Não faz xixi há 12 horas', 'pt-PT', 'urgent_escalation'],
+      ['Está muito mole e não reage', 'pt-PT', 'urgent_escalation'],
+      ['Está com os lábios azuis', 'pt-PT', 'urgent_escalation'],
+      ['Her lips are blue', 'en', 'urgent_escalation'],
+      ['Tiene los labios morados', 'es-ES', 'urgent_escalation'],
+      ['She is choking', 'en', 'urgent_escalation'],
+      ['Se está atragantando', 'es-ES', 'urgent_escalation'],
+      ['Bateu com a cabeça e vomitou', 'pt-PT', 'urgent_escalation'],
+      ['Tem sangue nas fezes', 'pt-PT', 'urgent_escalation'],
+      ['Quanto Aero-OM lhe dou?', 'pt-PT', 'safety_boundary'],
+      ['Quantas gotas de vitamina D por dia?', 'pt-PT', 'safety_boundary'],
+      ['Posso dar água ao bebé?', 'pt-PT', 'safety_boundary'],
+      ['How much milk since Friday?', 'en', 'unsupported_period'],
+      ['Ontem à noite quantas tomas?', 'pt-PT', 'unsupported_period'],
+      ['Random unrecognized sentence about clouds', 'en', 'unsupported'],
+    ];
+    for (const [q, loc, expectedStatus] of nonDataCases) {
+      const r = AI.answerQuestion({ question: q, context: ctx, locale: loc, now });
+      assert.equal(r.status, expectedStatus, `Status mismatch for "${q}": got ${r.status}`);
+      assert.match(r.answer, /112/, `Property 2 violated — missing emergency line for "${q}": ${r.answer}`);
+    }
+    // Spanish anteayer + bebió data query
+    const esAnte = AI.answerQuestion({ question: '¿Cuánto bebió anteayer?', context: ctx, locale: 'es-ES', now });
+    assert.equal(esAnte.status, 'grounded');
+    assert.equal(esAnte.period.dateKey, '2026-12-18');
   });
 
   console.log(`\nALL V6.0/V6.1 COMPANION & PROACTIVE TESTS PASSED (${passed}/${passed}) [OFFLINE VERIFIED]`);
