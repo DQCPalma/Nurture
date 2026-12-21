@@ -1,5 +1,5 @@
-// Nurture V7.0 — Verified 12-Area P4 Walkthrough Screenshot Capture (PT-PT/EN/ES-ES, Light/Dark, Phone/Foldable/Tablet/Desktop)
-// Every capture asserts the actual area heading/element is visible on screen before saving.
+// Nurture V7.0 — Strict Verified 12-Area P4 Walkthrough Screenshot Capture
+// Asserts: no dialog open on non-modal screens, exact active language, and target area visible before every capture.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -50,15 +50,6 @@ const evalJs = async (expression) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function setLocale(locLabel) {
-  await clickNav('^(more|mais|más)$');
-  await evalJs(`(() => {
-    const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent || '').trim() === ${JSON.stringify(locLabel)});
-    if (b) b.click();
-  })()`);
-  await sleep(400);
-}
-
 async function clickNav(reStr) {
   const ok = await evalJs(`(() => {
     const b = Array.from(document.querySelectorAll('nav button, .bottom-nav button, button')).find((x) => new RegExp(${JSON.stringify(reStr)}, 'i').test((x.textContent || '').trim()));
@@ -69,10 +60,46 @@ async function clickNav(reStr) {
   return ok;
 }
 
-async function snapVerified(filename, w, h, dark, assertExpr, label) {
+async function closeAnyModal() {
+  await evalJs(`(() => {
+    const close = Array.from(document.querySelectorAll('[role="dialog"] button, .modal-backdrop button')).find((b) =>
+      /^(fechar|close|cerrar|cancelar|cancel)$/i.test((b.textContent || '').trim()) || /close|fechar|cerrar/i.test(b.getAttribute('aria-label') || '')
+    );
+    if (close) close.click();
+    else {
+      const bd = document.querySelector('.modal-backdrop');
+      if (bd) bd.click();
+    }
+  })()`);
+  await sleep(350);
+}
+
+async function setLocale(locCode, expectedNavWord) {
+  await clickNav('^(more|mais|más)$');
+  const switched = await evalJs(`(() => {
+    const sel = Array.from(document.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === ${JSON.stringify(locCode)}));
+    if (sel) {
+      sel.value = ${JSON.stringify(locCode)};
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }
+    const btn = Array.from(document.querySelectorAll('button')).find((b) => new RegExp(${JSON.stringify(locCode === 'pt-PT' ? 'portugu' : locCode === 'es-ES' ? 'espa' : 'english')}, 'i').test(b.textContent || ''));
+    if (btn) { btn.click(); return true; }
+    return false;
+  })()`);
+  await sleep(500);
+  const navText = await evalJs(`(document.querySelector('nav, .bottom-nav')?.textContent || '')`);
+  assert.ok(switched && navText.toLowerCase().includes(expectedNavWord.toLowerCase()), `Locale switch to ${locCode} failed; navText=${navText}`);
+}
+
+async function snapVerified(filename, w, h, dark, assertExpr, label, expectModal = false) {
   await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 700 });
   await evalJs(`document.documentElement.setAttribute('data-theme', ${JSON.stringify(dark ? 'dark' : 'light')})`);
   await sleep(300);
+  if (!expectModal) {
+    const hasDialog = await evalJs(`Boolean(document.querySelector('[role="dialog"], .modal-backdrop'))`);
+    assert.equal(hasDialog, false, `Unexpected dialog covering screen before ${filename} (${label})`);
+  }
   const ok = await evalJs(assertExpr);
   assert.equal(Boolean(ok), true, `Verification failed before screenshot ${filename} (${label})`);
   const shot = await cdp('Page.captureScreenshot', { format: 'png' });
@@ -82,60 +109,62 @@ async function snapVerified(filename, w, h, dark, assertExpr, label) {
 try {
   await cdp('Page.enable');
   await sleep(1600);
-  // Dismiss What's New modal
-  await evalJs(`(() => { const b = Array.from(document.querySelectorAll('button')).find((x) => /^(fechar|close|cerrar)$/i.test((x.textContent || '').trim())); if (b) b.click(); })()`);
-  await sleep(300);
+  await closeAnyModal();
 
-  // 1. Today (EN, Light, Phone) + (PT-PT, Dark, Phone) + (ES-ES, Light, Desktop)
+  // 1. Today (EN, Light, Phone 390px)
   await snapVerified('01-today-en-light-phone.png', 390, 844, false, `Boolean(document.querySelector('.quick-row'))`, 'Today EN');
 
-  // 2. Quick Log Sheet (EN, Dark, Phone) — click real Feed quick button and assert sheet opened
+  // 2. Quick Logging (EN, Dark, Phone) — open, capture, then CLOSE & verify closed
   await evalJs(`document.querySelector('.quick-btn.primary')?.click()`);
   await sleep(350);
-  await snapVerified('02-quicklog-en-dark-phone.png', 390, 844, true, `Boolean(document.querySelector('#ql-note'))`, 'QuickLog EN');
-  await evalJs(`document.querySelector('.sheet-close, button[aria-label*="Close"], button[aria-label*="Fechar"]')?.click()`);
-  await sleep(300);
+  await snapVerified('02-quicklog-en-dark-phone.png', 390, 844, true, `Boolean(document.querySelector('#ql-note'))`, 'QuickLog EN', true);
+  await closeAnyModal();
 
   // 3. History (EN, Light, Foldable)
   await clickNav('^(history|histórico|historial)$');
-  await snapVerified('03-history-en-light-foldable.png', 673, 841, false, `/history|histórico|historial/i.test(document.body.innerText)`, 'History EN');
+  await snapVerified('03-history-en-light-foldable.png', 673, 841, false, `/history/i.test(document.querySelector('h1')?.textContent || '')`, 'History EN');
 
-  // 4. Analytics: Nutrition, Growth, Sleep tabs clicked explicitly
+  // 4-6. Analytics: Nutrition, Growth, Sleep
   await clickNav('^(analytics|análise|análisis)$');
-  await snapVerified('04-nutrition-en-light-tablet.png', 768, 1024, false, `/nutrition|nutrição|nutrición/i.test(document.body.innerText)`, 'Nutrition EN');
-  await clickNav('^(growth|crescimento|crecimiento)');
-  await snapVerified('05-growth-en-dark-tablet.png', 768, 1024, true, `/who|oms|weight|peso/i.test(document.body.innerText)`, 'Growth EN');
-  await clickNav('^(sleep|sono|sueño)');
-  await snapVerified('06-sleep-en-light-desktop.png', 1280, 800, false, `/sleep|sono|sueño/i.test(document.body.innerText)`, 'Sleep EN');
+  await snapVerified('04-nutrition-en-light-tablet.png', 768, 1024, false, `/nutrition/i.test(document.body.innerText)`, 'Nutrition EN');
+  await clickNav('^growth');
+  await snapVerified('05-growth-en-dark-tablet.png', 768, 1024, true, `/who|weight/i.test(document.body.innerText)`, 'Growth EN');
+  await clickNav('^sleep');
+  await snapVerified('06-sleep-en-light-desktop.png', 1280, 800, false, `/sleep/i.test(document.body.innerText)`, 'Sleep EN');
 
-  // 5. Companion (EN, Dark, Foldable) — open Family tab, scroll CompanionHub into view and assert data-testid="companion-hub"
+  // 7-8. Family & Companion (EN)
   await clickNav('^(family|família|familia)$');
-  await sleep(600);
+  await sleep(500);
+  await evalJs(`window.scrollTo(0, 0)`);
+  await snapVerified('07-family-en-light-desktop.png', 1280, 800, false, `/family/i.test(document.body.innerText)`, 'Family EN');
   await evalJs(`document.querySelector('[data-testid="companion-hub"]')?.scrollIntoView()`);
-  await snapVerified('07-companion-en-dark-foldable.png', 673, 841, true, `Boolean(document.querySelector('[data-testid="companion-hub"]'))`, 'Companion EN');
+  await snapVerified('08-companion-en-dark-foldable.png', 673, 841, true, `Boolean(document.querySelector('[data-testid="companion-hub"]'))`, 'Companion EN');
 
-  // 6. Backup & Migration (EN, Light, Desktop) — open More tab, scroll #imp-json into view
+  // 9-10. More: Onboarding/Profiles, Backup & Migration, Settings (EN)
   await clickNav('^(more|mais|más)$');
+  await evalJs(`window.scrollTo(0, 0)`);
+  await snapVerified('09-settings-en-light-desktop.png', 1280, 800, false, `/baby profiles/i.test(document.body.innerText)`, 'Settings/Profiles EN');
   await evalJs(`document.querySelector('#imp-json')?.closest('section')?.scrollIntoView()`);
-  await snapVerified('08-backup-en-light-desktop.png', 1280, 800, false, `Boolean(document.querySelector('#imp-json'))`, 'Backup EN');
+  await snapVerified('10-backup-en-light-desktop.png', 1280, 800, false, `Boolean(document.querySelector('#imp-json'))`, 'Backup EN');
 
-  // 7. PT-PT & ES-ES captures (Today, Companion, Backup)
-  await setLocale('Português (PT)');
-  await clickNav('^(hoje|today|hoy)$');
-  await snapVerified('09-today-pt-dark-phone.png', 390, 844, true, `Boolean(document.querySelector('.quick-row'))`, 'Today PT');
-  await clickNav('^(família|family|familia)$');
+  // 11-12. PT-PT (Today + Companion)
+  await setLocale('pt-PT', 'Hoje');
+  await clickNav('^hoje$');
+  await snapVerified('11-today-pt-dark-phone.png', 390, 844, true, `/hoje/i.test(document.querySelector('nav, .bottom-nav')?.textContent || '')`, 'Today PT');
+  await clickNav('^família$');
   await sleep(500);
   await evalJs(`document.querySelector('[data-testid="companion-hub"]')?.scrollIntoView()`);
-  await snapVerified('10-companion-pt-light-phone.png', 390, 844, false, `Boolean(document.querySelector('[data-testid="companion-hub"]'))`, 'Companion PT');
+  await snapVerified('12-companion-pt-light-phone.png', 390, 844, false, `/assistente local/i.test(document.querySelector('[data-testid="companion-hub"]')?.textContent || '')`, 'Companion PT');
 
-  await setLocale('Español');
-  await clickNav('^(hoy|today|hoje)$');
-  await snapVerified('11-today-es-light-desktop.png', 1280, 800, false, `Boolean(document.querySelector('.quick-row'))`, 'Today ES');
-  await clickNav('^(más|more|mais)$');
+  // 13-14. ES-ES (Today + Backup)
+  await setLocale('es-ES', 'Hoy');
+  await clickNav('^hoy$');
+  await snapVerified('13-today-es-light-desktop.png', 1280, 800, false, `/hoy/i.test(document.querySelector('nav, .bottom-nav')?.textContent || '')`, 'Today ES');
+  await clickNav('^más$');
   await evalJs(`document.querySelector('#imp-json')?.closest('section')?.scrollIntoView()`);
-  await snapVerified('12-backup-es-dark-tablet.png', 768, 1024, true, `Boolean(document.querySelector('#imp-json'))`, 'Backup ES');
+  await snapVerified('14-backup-es-dark-tablet.png', 768, 1024, true, `Boolean(document.querySelector('#imp-json'))`, 'Backup ES');
 
-  console.log('CAPTURED 12 verified P4 screenshots across PT-PT/EN/ES-ES, Light/Dark, Phone/Foldable/Tablet/Desktop');
+  console.log('CAPTURED 14 strictly verified P4 screenshots (no modal overlap, verified PT-PT/EN/ES-ES)');
 } finally {
   ws.close();
   chrome.kill();

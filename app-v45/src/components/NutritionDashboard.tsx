@@ -365,7 +365,7 @@ export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({
             const hasNumeric = typeof val === 'number' && val > 0;
             const pct = hasNumeric ? Math.max(8, Math.round((val / maxChartVal) * 100)) : 4;
             const isSel = inspectedDay?.dayKey === d.dayKey;
-            const shortLbl = formatLocalizedShortDate(locale, d.dayKey).split(' ')[0];
+            const shortLbl = String(Number(d.dayKey.slice(8, 10)));
             const ariaDesc =
               d.intakeState === 'pre_birth'
                 ? `${d.dayKey}: ${t('ni_status_pre_birth')}`

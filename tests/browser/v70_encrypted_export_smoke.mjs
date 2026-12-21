@@ -116,15 +116,14 @@ try {
     const btn = Array.from(document.querySelectorAll('button')).find((b) => /pré-visualizar|preview|previsualizar/i.test(b.textContent || '') && !b.disabled);
     if (btn) btn.click();
   })()`);
-  await sleep(600);
+  await sleep(1400);
   const wrongPassCheck = await evalJs(`(() => {
     const hasPrev = Boolean(document.querySelector('[data-testid="per-file-summary"]'));
-    const bodyText = document.body.innerText || '';
-    const hasErr = /incorret|wrong|incorrect|invalid|erro|error|falh|fail|decrypt|palavra-passe|password/i.test(bodyText);
-    return { hasPrev, hasErr };
+    const errEl = document.querySelector('[data-testid="parity-tool-msg"]');
+    return { hasPrev, errText: errEl ? errEl.textContent : '' };
   })()`);
   assert.equal(wrongPassCheck.hasPrev, false, 'Wrong password must NOT produce a valid import preview');
-  assert.equal(wrongPassCheck.hasErr, true, 'Wrong password must display a visible error message');
+  assert.ok(wrongPassCheck.errText.length > 0, 'Wrong password must render [data-testid="parity-tool-msg"] error');
 
   // Now enter CORRECT password and preview -> must decrypt & list exported.fcbackup with >0 records
   await evalJs(`(() => {

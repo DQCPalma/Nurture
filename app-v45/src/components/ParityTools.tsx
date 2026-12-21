@@ -698,7 +698,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
         </p>
       </section>
 
-      {toolMsg && <p className="muted">{toolMsg}</p>}
+      {toolMsg && <p className="muted" role="alert" data-testid="parity-tool-msg">{toolMsg}</p>}
     </>
   );
 };

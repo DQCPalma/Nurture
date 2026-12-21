@@ -47,6 +47,14 @@ const H: Record<string, [string, string, string]> = {
   demo_mom: ['Mãe (Demo)', 'Mother (Demo)', 'Madre (Demo)'], demo_dad: ['Pai (Demo)', 'Father (Demo)', 'Padre (Demo)'],
   demo_grandma: ['Avó (Demo)', 'Grandmother (Demo)', 'Abuela (Demo)'], demo_visit: ['Consulta (Demo)', 'Clinic (Demo)', 'Consulta (Demo)'],
   demo_routine_visit: ['Consulta de rotina (Demo)', 'Routine checkup (Demo)', 'Consulta de rutina (Demo)'],
+  demo_note_walk: ['Esteve bem-disposta no passeio.', 'Happy during the walk.', 'Estuvo contenta en el paseo.'],
+  demo_ho_bag: ['Saco das fraldas reposto.', 'Diaper bag restocked.', 'Bolsa de pañales repuesta.'],
+  demo_ho_ack: ['Passagem lida', 'Handover read', 'Relevo leído'],
+  demo_ho_jacket: ['O casaco está na cadeira. Biberões lavados.', 'Jacket is on the chair. Bottles washed.', 'La chaqueta está en la silla. Biberones lavados.'],
+  demo_task_diapers: ['Comprar fraldas', 'Buy diapers', 'Comprar pañales'],
+  demo_task_booklet: ['Levar o boletim de saúde', 'Bring health booklet', 'Llevar cartilla de salud'],
+  demo_task_laundry: ['Lavar a roupa da cama', 'Wash crib sheets', 'Lavar sábanas de la cuna'],
+  demo_task_done: ['Tarefa concluída: Lavar a roupa da cama', 'Task completed: Wash crib sheets', 'Tarea completada: Lavar sábanas de la cuna'],
   sync_conflict: ['Alteração em conflito · rever', 'Conflicting change · review', 'Cambio en conflicto · revisar'],
   sync_syncing: ['A sincronizar…', 'Syncing…', 'Sincronizando…'], offline: ['Sem ligação', 'Offline', 'Sin conexión'],
   to_send: ['por enviar', 'to send', 'por enviar'], saved_locally: ['guardado localmente', 'saved locally', 'guardado localmente'],
@@ -418,14 +426,14 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
     records.push({ id, collection: 'care_records', babyId: b1, type: 'feed', at: iso(offset), method: 'formula', ml: 110, caregiver, note: '' });
   }
   records.push({ id: 'demo-diaper-1', collection: 'care_records', babyId: b1, type: 'diaper', at: iso(-70 * 60000), diaper: 'both', caregiver: h('demo_grandma'), note: '' });
-  obs('demo-note-1', -5 * H, h('demo_grandma'), 'Esteve bem-disposta no passeio.');
-  obs('demo-ho-1', -26 * H, h('demo_dad'), 'Saco das fraldas reposto.', { kind: 'handover' });
-  obs('demo-ho-1-ack', -25.5 * H, h('demo_mom'), 'Passagem lida', { kind: 'handover_ack', ref: 'demo-ho-1' });
-  obs('demo-ho-2', -1 * H, h('demo_grandma'), 'O casaco está na cadeira. Biberões lavados.', { kind: 'handover' });
-  obs('demo-task-1', -20 * H, h('demo_mom'), 'Comprar fraldas', { kind: 'task', category: 'care', due: iso(20 * H) });
-  obs('demo-task-2', -30 * H, h('demo_dad'), 'Levar o boletim de saúde', { kind: 'task', category: 'appointment', due: null });
-  obs('demo-task-3', -30 * H, h('demo_dad'), 'Lavar a roupa da cama', { kind: 'task', category: 'care', due: null });
-  obs('demo-task-3-done', -8 * H, h('demo_grandma'), 'Tarefa concluída: Lavar a roupa da cama', { kind: 'task_state', ref: 'demo-task-3', done: true });
+  obs('demo-note-1', -5 * H, h('demo_grandma'), h('demo_note_walk'));
+  obs('demo-ho-1', -26 * H, h('demo_dad'), h('demo_ho_bag'), { kind: 'handover' });
+  obs('demo-ho-1-ack', -25.5 * H, h('demo_mom'), h('demo_ho_ack'), { kind: 'handover_ack', ref: 'demo-ho-1' });
+  obs('demo-ho-2', -1 * H, h('demo_grandma'), h('demo_ho_jacket'), { kind: 'handover' });
+  obs('demo-task-1', -20 * H, h('demo_mom'), h('demo_task_diapers'), { kind: 'task', category: 'care', due: iso(20 * H) });
+  obs('demo-task-2', -30 * H, h('demo_dad'), h('demo_task_booklet'), { kind: 'task', category: 'appointment', due: null });
+  obs('demo-task-3', -30 * H, h('demo_dad'), h('demo_task_laundry'), { kind: 'task', category: 'care', due: null });
+  obs('demo-task-3-done', -8 * H, h('demo_grandma'), h('demo_task_done'), { kind: 'task_state', ref: 'demo-task-3', done: true });
   records.push({ id: 'demo-appt-1', collection: 'appointments', babyId: b1, type: 'appointment', at: iso(3 * D), title: h('demo_routine_visit'), caregiver: h('demo_mom'), note: '' });
 
   return { babies, records };

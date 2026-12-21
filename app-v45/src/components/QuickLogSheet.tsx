@@ -269,7 +269,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 {lastFeedMl !== null && (
                   <div className="row" style={{ marginTop: 6 }}>
                     <button type="button" className="chip" onClick={() => setMlText(String(lastFeedMl))}>
-                      Última usada: {lastFeedMl} ml
+                      {locale === 'en' ? 'Last used' : 'Última usada'}: {lastFeedMl} ml
                     </button>
                   </div>
                 )}
