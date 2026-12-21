@@ -187,6 +187,47 @@ try {
   assert.equal(offlineFlag, false, 'Browser should report offline');
   assert.equal(onlineFlag, true, 'Browser should report online after reconnect');
   console.log('PASS Offline/reconnect browser transition verified');
+
+  // 5. CI-enforced 360px/390px horizontal overflow + PT-PT / ES-ES rendered CompanionHub & ExpectingOnboardingCard localization
+  const checkOverflow = async (w, label) => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 844, deviceScaleFactor: 1, mobile: true });
+    await new Promise((r) => setTimeout(r, 150));
+    const m = await evalJs(`({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth })`);
+    assert.ok(m.sw <= m.cw, `Horizontal overflow at ${w}px on ${label}: scrollWidth=${m.sw} > clientWidth=${m.cw}`);
+  };
+  const clickNavBtn = async (re) => {
+    await evalJs(`(() => { const b = Array.from(document.querySelectorAll('nav button, .bottom-nav button, button')).find((x) => new RegExp(${JSON.stringify(re)}, 'i').test((x.textContent || '').trim())); if (b) b.click(); })()`);
+    await new Promise((r) => setTimeout(r, 350));
+  };
+  for (const [loc, navToday, navFam, navMore, compRe, onbRe, forbidRe] of [
+    ['pt-PT', '^hoje$', '^família$', '^mais$', 'assistente local', 'à espera de bebé', 'Expecting a Baby|Snooze 1h|Acknowledge|Informational pattern only|hospital-bag'],
+    ['es-ES', '^hoy$', '^familia$', '^más$', 'asistente local', 'esperando un bebé', 'Expecting a Baby|Snooze 1h|Acknowledge|Informational pattern only|hospital-bag'],
+    ['en', '^today$', '^family$', '^more$', 'local companion', 'expecting a baby', 'Iniciar sono agora|Perfis de bebé|Nenhum registo corresponde|hospital-bag'],
+  ]) {
+    await clickNavBtn('^(more|mais|más)$');
+    await evalJs(`(() => {
+      const sel = Array.from(document.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === ${JSON.stringify(loc)}));
+      if (sel) { sel.value = ${JSON.stringify(loc)}; sel.dispatchEvent(new Event('change', { bubbles: true })); return; }
+      const btn = Array.from(document.querySelectorAll('button')).find((b) => new RegExp(${JSON.stringify(loc === 'pt-PT' ? 'portugu' : loc === 'es-ES' ? 'espa' : 'english')}, 'i').test(b.textContent || ''));
+      if (btn) btn.click();
+    })()`);
+    await new Promise((r) => setTimeout(r, 400));
+    await checkOverflow(360, `Settings ${loc}`);
+    await checkOverflow(390, `Settings ${loc}`);
+    const moreText = await evalJs(`document.body.innerText`);
+    assert.ok(new RegExp(onbRe, 'i').test(moreText), `ExpectingOnboardingCard not localized in ${loc}`);
+    assert.ok(!new RegExp(forbidRe, 'i').test(moreText), `Cross-language leak on More in ${loc}`);
+    await clickNavBtn(navToday);
+    await checkOverflow(360, `Today ${loc}`);
+    await checkOverflow(390, `Today ${loc}`);
+    await clickNavBtn(navFam);
+    await checkOverflow(360, `Companion ${loc}`);
+    await checkOverflow(390, `Companion ${loc}`);
+    const famText = await evalJs(`document.querySelector('[data-testid="companion-hub"]')?.textContent || ''`);
+    assert.ok(new RegExp(compRe, 'i').test(famText), `CompanionHub not localized in ${loc}`);
+    assert.ok(!new RegExp(forbidRe, 'i').test(famText), `Cross-language leak on CompanionHub in ${loc}`);
+  }
+  console.log('PASS 360px/390px overflow + PT-PT/ES-ES/EN rendered localization & zero cross-language leak verified');
 } finally {
   ws.close();
   chrome.kill();

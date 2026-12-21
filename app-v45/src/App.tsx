@@ -547,8 +547,8 @@ export function App() {
       [/^(Pai|Father|Padre) \(Demo\)$/, 'Pai (Demo)', 'Father (Demo)', 'Padre (Demo)'],
       [/^(Avó|Grandmother|Abuela) \(Demo\)$/, 'Avó (Demo)', 'Grandmother (Demo)', 'Abuela (Demo)'],
       [/^(Consulta de rotina|Routine checkup|Revisión de rutina) \(Demo\)$/, 'Consulta de rotina (Demo)', 'Routine checkup (Demo)', 'Revisión de rutina (Demo)'],
-      [/^(O casaco está na cadeira|Jacket is on the chair|La chaqueta está en la silla)/, 'O casaco está na cadeira', 'Jacket is on the chair', 'La chaqueta está en la silla'],
-      [/^(Comprar fraldas|Buy diapers|Comprar pañales)/, 'Comprar fraldas', 'Buy diapers', 'Comprar pañales'],
+      [/^(O casaco está na cadeira\.|Jacket is on the chair\.|La chaqueta está en la silla\.)$/, 'O casaco está na cadeira.', 'Jacket is on the chair.', 'La chaqueta está en la silla.'],
+      [/^(Comprar fraldas|Buy diapers|Comprar pañales)$/, 'Comprar fraldas', 'Buy diapers', 'Comprar pañales'],
     ];
     for (const [re, pt, en, es] of dict) {
       if (re.test(v)) return locale === 'pt-PT' ? pt : locale === 'es-ES' ? es : en;
@@ -561,6 +561,7 @@ export function App() {
     if (!demoMode) return scoped;
     return scoped.map((r) => ({
       ...r,
+      caregiver: localizeDemoVal(r.caregiver),
       createdBy: localizeDemoVal(r.createdBy),
       title: localizeDemoVal(r.title),
       note: localizeDemoVal(r.note),
@@ -1308,7 +1309,9 @@ export function App() {
 
                 <section className="card">
                   {filteredHistory.length === 0 ? (
-                    <p className="muted">Nenhum registo corresponde aos filtros escolhidos.</p>
+                    <p className="muted">
+                      {locale === 'en' ? 'No records match the selected filters.' : locale === 'es-ES' ? 'Ningún registro coincide con los filtros seleccionados.' : 'Nenhum registo corresponde aos filtros escolhidos.'}
+                    </p>
                   ) : (
                     <ul className="timeline">
                       {filteredHistory.map((item) => {
@@ -1415,7 +1418,7 @@ export function App() {
                 </header>
 
                 {/* Babies */}
-                <ExpectingOnboardingCard />
+                <ExpectingOnboardingCard locale={locale} />
                 <section className="card">
                   <div className="card-head">
                     <h2 className="card-title">{locale === 'en' ? 'Baby profiles' : locale === 'es-ES' ? 'Perfiles de bebé' : 'Perfis de bebé'} ({babies.length})</h2>
@@ -1464,8 +1467,8 @@ export function App() {
                       className="row"
                       style={{ marginBottom: 12 }}
                     >
-                      <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Nova palavra-passe" minLength={8} required style={{ flex: 1 }} />
-                      <button type="submit" className="btn primary">Guardar</button>
+                      <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={locale === 'en' ? 'New password' : locale === 'es-ES' ? 'Nueva contraseña' : 'Nova palavra-passe'} minLength={8} required style={{ flex: 1 }} />
+                      <button type="submit" className="btn primary">{locale === 'en' ? 'Save' : locale === 'es-ES' ? 'Guardar' : 'Guardar'}</button>
                     </form>
                   )}
 
@@ -1556,10 +1559,14 @@ export function App() {
                         <div className="field" style={{ padding: 12, borderRadius: 12, background: 'var(--surface-2)' }}>
                           <label style={{ display: 'flex', gap: 8, alignItems: 'center', color: 'var(--text)' }}>
                             <input type="checkbox" style={{ width: 'auto' }} checked={authorizeTransfer} onChange={(e) => setAuthorizeTransfer(e.target.checked)} />
-                            Autorizo enviar {localOnlyCount} registo(s) criados antes de entrar para esta família.
+                            {locale === 'en'
+                              ? `I authorize sending ${localOnlyCount} record(s) created before signing in to this family.`
+                              : locale === 'es-ES'
+                                ? `Autorizo enviar ${localOnlyCount} registro(s) creados antes de entrar a esta familia.`
+                                : `Autorizo enviar ${localOnlyCount} registo(s) criados antes de entrar para esta família.`}
                           </label>
                           <button type="button" className="btn" style={{ marginTop: 8 }} disabled={!authorizeTransfer} onClick={handleAuthorizeLocalTransfer}>
-                            Transferir registos locais
+                            {locale === 'en' ? 'Transfer local records' : locale === 'es-ES' ? 'Transferir registros locales' : 'Transferir registos locais'}
                           </button>
                         </div>
                       )}
@@ -1567,7 +1574,7 @@ export function App() {
                       <div className="field">
                         <label htmlFor="m-inv">{t('invite_caregiver')}</label>
                         <div className="row">
-                          <input id="m-inv" type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="cuidador@exemplo.com" style={{ flex: 1 }} />
+                          <input id="m-inv" type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder={locale === 'en' ? 'caregiver@example.com' : locale === 'es-ES' ? 'cuidador@ejemplo.com' : 'cuidador@exemplo.com'} style={{ flex: 1 }} />
                           <button
                             type="button"
                             className="btn"
@@ -1582,7 +1589,7 @@ export function App() {
                               }
                             }}
                           >
-                            Gerar convite
+                            {locale === 'en' ? 'Generate invite' : locale === 'es-ES' ? 'Generar invitación' : 'Gerar convite'}
                           </button>
                         </div>
                         {inviteCodeOut && (
@@ -1617,7 +1624,7 @@ export function App() {
                                 } catch {}
                               }}
                             >
-                              Atualizar membros
+                              {locale === 'en' ? 'Refresh members' : locale === 'es-ES' ? 'Actualizar miembros' : 'Atualizar membros'}
                             </button>
                           </div>
                           {familyMembers.length > 0 && (
@@ -1666,7 +1673,7 @@ export function App() {
                               type="text"
                               value={deleteFamilyConfirm}
                               onChange={(e) => setDeleteFamilyConfirm(e.target.value)}
-                              placeholder="Escreve o nome exato da família para eliminar"
+                              placeholder={locale === 'en' ? 'Type the exact family name to delete' : locale === 'es-ES' ? 'Escribe el nombre exacto de la familia para eliminar' : 'Escreve o nome exato da família para eliminar'}
                               style={{ flex: 1 }}
                             />
                             <button
@@ -1694,7 +1701,7 @@ export function App() {
                       <div className="field">
                         <label htmlFor="m-acc">{t('accept_invite')}</label>
                         <div className="row">
-                          <input id="m-acc" type="text" value={acceptCode} onChange={(e) => setAcceptCode(e.target.value)} placeholder="Cola o código" style={{ flex: 1 }} />
+                          <input id="m-acc" type="text" value={acceptCode} onChange={(e) => setAcceptCode(e.target.value)} placeholder={locale === 'en' ? 'Paste invite code' : locale === 'es-ES' ? 'Pega el código' : 'Cola o código'} style={{ flex: 1 }} />
                           <button
                             type="button"
                             className="btn"

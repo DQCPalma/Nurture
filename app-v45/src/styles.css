@@ -243,14 +243,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   white-space: nowrap;
 }
 .page-head .page-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 @media (max-width: 420px) {
   .page-title { font-size: 20px; }
   .page-sub { font-size: 12px; }
-  .page-head .badge { max-width: 88px; font-size: 11px; padding: 3px 7px; }
+  .page-head .badge { max-width: 82px; font-size: 11px; padding: 3px 6px; }
 }
 .page-title { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
 .page-sub { margin: 2px 0 0; font-size: 13px; color: var(--muted); }

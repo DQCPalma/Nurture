@@ -141,10 +141,12 @@ try {
   await clickNav('^(history|histórico|historial)$');
   await snapVerified('03-history-en-light-foldable.png', 'History', 'en', 673, 841, false, `/history/i.test(document.querySelector('h1')?.textContent || '')`);
 
-  // 4-6. Analytics: Nutrition (scrolled so day labels are visible), Growth, Sleep
+  // 4-6. Analytics: Nutrition (scrolled so day labels under bars are visible), Insights, Growth, Sleep
   await clickNav('^(analytics|análise|análisis)$');
-  await evalJs(`document.querySelector('.chart-bars, svg')?.scrollIntoView({ block: 'center' })`);
+  await evalJs(`(() => { const el = document.querySelector('.chart-bars, svg'); if (el) el.closest('section, .card')?.scrollIntoView({ block: 'center' }); })()`);
   await snapVerified('04-nutrition-en-light-tablet.png', 'Nutrition', 'en', 768, 1024, false, `/nutrition/i.test(document.body.innerText)`);
+  await evalJs(`(() => { const h = Array.from(document.querySelectorAll('h2, h3')).find((x) => /explainable local insights|insights locais/i.test(x.textContent || '')); if (h) h.scrollIntoView({ block: 'start' }); })()`);
+  await snapVerified('08b-insights-en-dark-desktop.png', 'Insights', 'en', 1280, 800, true, `/explainable local insights/i.test(document.body.innerText)`);
   await clickNav('^growth');
   await evalJs(`window.scrollTo(0, 0)`);
   await snapVerified('05-growth-en-dark-tablet.png', 'Growth', 'en', 768, 1024, true, `/who|weight/i.test(document.body.innerText)`);
@@ -152,7 +154,7 @@ try {
   await evalJs(`window.scrollTo(0, 0)`);
   await snapVerified('06-sleep-en-light-desktop.png', 'Sleep', 'en', 1280, 800, false, `/sleep/i.test(document.body.innerText)`);
 
-  // 7-8. Family, Companion & Insights (EN)
+  // 7-8. Family & Companion (EN)
   await clickNav('^(family|família|familia)$');
   await sleep(500);
   await evalJs(`window.scrollTo(0, 0)`);
@@ -160,23 +162,16 @@ try {
   await evalJs(`document.querySelector('[data-testid="companion-hub"]')?.scrollIntoView()`);
   await assertNoOverflow(360, 'Companion EN');
   await snapVerified('08-companion-en-dark-foldable.png', 'Companion', 'en', 673, 841, true, `Boolean(document.querySelector('[data-testid="companion-hub"]'))`);
-  await evalJs(`window.scrollTo(0, document.body.scrollHeight)`);
-  await snapVerified('08b-insights-en-dark-desktop.png', 'Insights', 'en', 1280, 800, true, `/patterns & reminders|informational pattern/i.test(document.querySelector('[data-testid="companion-hub"]')?.textContent || '')`);
 
-  // 9-10. More: Settings, Backup & Migration, Onboarding (EN)
+  // 9-10. More: Settings, Backup & Migration, Expecting Onboarding (EN)
   await clickNav('^(more|mais|más)$');
   await evalJs(`window.scrollTo(0, 0)`);
   await assertNoOverflow(360, 'Settings EN');
   await snapVerified('09-settings-en-light-desktop.png', 'Settings', 'en', 1280, 800, false, `/baby profiles/i.test(document.body.innerText)`);
+  await evalJs(`document.querySelector('[data-testid="expecting-onboarding-card"]')?.scrollIntoView({ block: 'center' })`);
+  await snapVerified('10b-onboarding-en-light-phone.png', 'Onboarding', 'en', 390, 844, false, `Boolean(document.querySelector('[data-testid="expecting-onboarding-card"]'))`);
   await evalJs(`document.querySelector('#imp-json')?.closest('section')?.scrollIntoView()`);
   await snapVerified('10-backup-en-light-desktop.png', 'Backup & migration', 'en', 1280, 800, false, `Boolean(document.querySelector('#imp-json'))`);
-  await evalJs(`(() => { const b = Array.from(document.querySelectorAll('button')).find((x) => /onboarding|setup wizard|guia inicial/i.test(x.textContent || '')); if (b) b.click(); })()`);
-  await sleep(350);
-  const hasOnb = await evalJs(`Boolean(document.querySelector('[data-testid="onboarding-wizard"], [role="dialog"]'))`);
-  if (hasOnb) {
-    await snapVerified('10b-onboarding-en-light-phone.png', 'Onboarding', 'en', 390, 844, false, `true`, true);
-    await closeAnyModal();
-  }
 
   // 11-12. PT-PT (Today from top, QuickLog, Companion with rendered PT assertions, Settings)
   await setLocale('pt-PT', 'Hoje');

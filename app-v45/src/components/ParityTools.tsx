@@ -336,7 +336,9 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                   )}
                   {(importPreview.universalMeta.unresolvedBabies || []).map((sb: any) => (
                     <div key={sb.name} className="row" style={{ gap: 8, marginTop: 6, alignItems: 'center' }}>
-                      <span>Map source baby <b>{sb.name}</b> →</span>
+                      <span>
+                        {locale === 'pt-PT' ? 'Associar bebé de origem' : locale === 'es-ES' ? 'Asociar bebé de origen' : 'Map source baby'} <b>{sb.name}</b> →
+                      </span>
                       <select
                         value={explicitBabyMapping[sb.name] || ''}
                         onChange={(e) => {
@@ -345,7 +347,9 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                           runPreviewWithResolutions(resolutionState, nextMap);
                         }}
                       >
-                        <option value="">Select target baby…</option>
+                        <option value="">
+                          {locale === 'pt-PT' ? 'Selecionar bebé de destino…' : locale === 'es-ES' ? 'Seleccionar bebé de destino…' : 'Select target baby…'}
+                        </option>
                         {babies.map((b) => (
                           <option key={b.id} value={b.id}>{b.name}</option>
                         ))}

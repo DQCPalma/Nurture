@@ -307,11 +307,15 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 <div className="row">
                   {!sleepTimerStart ? (
                     <button type="button" className="btn" onClick={onStartSleepTimer}>
-                      Iniciar sono agora
+                      {locale === 'en' ? 'Start sleep now' : locale === 'es-ES' ? 'Iniciar sueño ahora' : 'Iniciar sono agora'}
                     </button>
                   ) : (
                     <button type="button" className="btn primary" onClick={handleStopTimer}>
-                      Terminar sono (iniciado às {new Date(sleepTimerStart).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })})
+                      {locale === 'en'
+                        ? `End sleep (started at ${new Date(sleepTimerStart).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })})`
+                        : locale === 'es-ES'
+                          ? `Finalizar sueño (iniciado a las ${new Date(sleepTimerStart).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })})`
+                          : `Terminar sono (iniciado às ${new Date(sleepTimerStart).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })})`}
                     </button>
                   )}
                 </div>
@@ -326,7 +330,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                   max={1440}
                   value={minutesText}
                   onChange={(e) => setMinutesText(e.target.value)}
-                  placeholder="Ex.: 45"
+                  placeholder={locale === 'en' ? 'e.g. 45' : locale === 'es-ES' ? 'Ej.: 45' : 'Ex.: 45'}
                 />
               </div>
             </>
@@ -335,12 +339,12 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
           {kind === 'growth' && (
             <>
               <div className="field">
-                <label htmlFor="ql-w">Peso (gramas)</label>
-                <input id="ql-w" type="number" inputMode="numeric" min={300} max={30000} value={weightText} onChange={(e) => setWeightText(e.target.value)} placeholder="Ex.: 4850" />
+                <label htmlFor="ql-w">{locale === 'en' ? 'Weight (grams)' : locale === 'es-ES' ? 'Peso (gramos)' : 'Peso (gramas)'}</label>
+                <input id="ql-w" type="number" inputMode="numeric" min={300} max={30000} value={weightText} onChange={(e) => setWeightText(e.target.value)} placeholder={locale === 'en' ? 'e.g. 4850' : locale === 'es-ES' ? 'Ej.: 4850' : 'Ex.: 4850'} />
               </div>
               <div className="row">
                 <div className="field" style={{ flex: 1 }}>
-                  <label htmlFor="ql-l">Comprimento (cm)</label>
+                  <label htmlFor="ql-l">{locale === 'en' ? 'Length (cm)' : locale === 'es-ES' ? 'Longitud (cm)' : 'Comprimento (cm)'}</label>
                   <input id="ql-l" type="number" step="0.1" min={25} max={150} value={lengthText} onChange={(e) => setLengthText(e.target.value)} />
                 </div>
                 <div className="field" style={{ flex: 1 }}>
@@ -363,15 +367,27 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
 
           {(kind === 'health' || kind === 'appointment') && (
             <div className="field">
-              <label htmlFor="ql-title">{kind === 'appointment' ? 'Título da consulta / vacina' : 'Sintoma / título'}</label>
-              <input id="ql-title" type="text" value={titleText} onChange={(e) => setTitleText(e.target.value)} placeholder={kind === 'appointment' ? 'Ex.: Pediatra 2 meses' : 'Ex.: Temperatura'} />
+              <label htmlFor="ql-title">
+                {kind === 'appointment'
+                  ? (locale === 'en' ? 'Appointment / vaccine title' : locale === 'es-ES' ? 'Título de consulta / vacuna' : 'Título da consulta / vacina')
+                  : (locale === 'en' ? 'Symptom / title' : locale === 'es-ES' ? 'Síntoma / título' : 'Sintoma / título')}
+              </label>
+              <input
+                id="ql-title"
+                type="text"
+                value={titleText}
+                onChange={(e) => setTitleText(e.target.value)}
+                placeholder={kind === 'appointment'
+                  ? (locale === 'en' ? 'e.g. 2-month pediatrician' : locale === 'es-ES' ? 'Ej.: Pediatra 2 meses' : 'Ex.: Pediatra 2 meses')
+                  : (locale === 'en' ? 'e.g. Temperature' : locale === 'es-ES' ? 'Ej.: Temperatura' : 'Ex.: Temperatura')}
+              />
             </div>
           )}
 
           {kind === 'health' && (
             <div className="field">
-              <label htmlFor="ql-temp">Temperatura (°C — opcional)</label>
-              <input id="ql-temp" type="number" step="0.1" min={33} max={43} value={tempText} onChange={(e) => setTempText(e.target.value)} placeholder="Ex.: 36.8" />
+              <label htmlFor="ql-temp">{locale === 'en' ? 'Temperature (°C — optional)' : locale === 'es-ES' ? 'Temperatura (°C — opcional)' : 'Temperatura (°C — opcional)'}</label>
+              <input id="ql-temp" type="number" step="0.1" min={33} max={43} value={tempText} onChange={(e) => setTempText(e.target.value)} placeholder={locale === 'en' ? 'e.g. 36.8' : locale === 'es-ES' ? 'Ej.: 36.8' : 'Ex.: 36.8'} />
             </div>
           )}
 

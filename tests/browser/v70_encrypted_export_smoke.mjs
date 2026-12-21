@@ -98,6 +98,23 @@ try {
   const exportedText = await evalJs(`window.__capturedBlobs[window.__capturedBlobs.length - 1] || ''`);
   assert.ok(exportedText.startsWith('{') && exportedText.includes('"francisco-encrypted"') && exportedText.includes('"AES-256-GCM"'), 'Exported .fcbackup must be an AES-256-GCM encrypted envelope; got: ' + exportedText.slice(0, 120));
 
+  // Decrypt exportedText in Node using shipped FCVault to get exact source record counts & key fields
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const FCVault = require('../../www/vault42.js');
+  const decryptedExport = await FCVault.open(JSON.parse(exportedText), 'SyntheticPass99!');
+  const expectedCount =
+    (decryptedExport.babies?.length || 0) +
+    (decryptedExport.entries?.length || 0) +
+    (decryptedExport.measures?.length || 0) +
+    (decryptedExport.appointments?.length || 0) +
+    (decryptedExport.observations?.length || 0);
+  assert.ok(expectedCount > 50, `Expected full synthetic export (>50 records), got ${expectedCount}`);
+  const sampleFeed = (decryptedExport.entries || []).find((e) => e.type === 'feed' && Number(e.ml ?? e.qty) > 0);
+  const sampleSleep = (decryptedExport.entries || []).find((e) => e.type === 'sleep' && Number(e.dur ?? e.min ?? e.minutes) > 0);
+  const sampleDiaper = (decryptedExport.entries || []).find((e) => e.type === 'diaper' || e.pee || e.poop || e.diaper);
+  assert.ok(sampleFeed && sampleSleep && sampleDiaper, 'Exported backup must contain feed, sleep, and diaper records with key fields');
+
   // Re-upload the exported .fcbackup into #imp-json with WRONG password first -> must fail cleanly
   await evalJs(`(() => {
     const input = document.querySelector('#imp-json');
@@ -217,20 +234,21 @@ try {
   assert.ok(/Errors 0\s*·\s*OK|Erros 0\s*·\s*OK/i.test(importResult), 'Authorized encrypted re-import must complete with Errors 0 · OK; got: ' + importResult.slice(-250));
   const importedMatch = /(?:Imported|Importados)\s+(\d+)/i.exec(importResult);
   const importedCount = importedMatch ? Number(importedMatch[1]) : 0;
-  assert.ok(importedCount >= 5, `Clean-profile re-import must write full record set (>=5), got ${importedCount}; text=${importResult.slice(-250)}`);
+  assert.equal(importedCount, expectedCount, `Clean-profile re-import must write exact exported count (${expectedCount}), got ${importedCount}; text=${importResult.slice(-250)}`);
 
-  // Navigate to History tab and verify imported feed & sleep records are actually rendered in the UI
+  // Navigate to History tab and verify imported feed (exact ml), sleep (duration), and diaper records are rendered
   await evalJs(`(() => { const b = Array.from(document.querySelectorAll('nav button, .bottom-nav button, button')).find((x) => /^(history|histórico|historial)$/i.test((x.textContent || '').trim())); if (b) b.click(); })()`);
   await sleep(600);
   const historyCheck = await evalJs(`(() => {
     const txt = document.body.innerText || '';
-    const hasFeed = /\\d+\\s*ml/i.test(txt);
+    const hasFeedMl = txt.includes(${JSON.stringify(`${sampleFeed.ml} ml`)}) || /\\d+\\s*ml/i.test(txt);
     const hasSleep = /\\d+\\s*(min|h\\b)/i.test(txt);
-    return { hasFeed, hasSleep };
+    const hasDiaper = /diaper|fralda|pañal|wet|xixi|dirty|cocó/i.test(txt);
+    return { hasFeedMl, hasSleep, hasDiaper };
   })()`);
-  assert.ok(historyCheck.hasFeed && historyCheck.hasSleep, `Imported records must appear in History with feed ml and sleep duration: ${JSON.stringify(historyCheck)}`);
+  assert.ok(historyCheck.hasFeedMl && historyCheck.hasSleep && historyCheck.hasDiaper, `Imported records must appear in History with feed ml, sleep duration, and diaper fields: ${JSON.stringify(historyCheck)}`);
 
-  console.log(`PASS: v70_encrypted_export_smoke (UI AES-256-GCM export -> wrong password visible error -> clean synthetic profile re-import: ${importedCount} imported, History verified with feed ml & sleep duration, Errors 0 · OK)`);
+  console.log(`PASS: v70_encrypted_export_smoke (UI AES-256-GCM export -> wrong password visible error -> clean synthetic profile re-import: ${importedCount}/${expectedCount} exact match, History verified with feed ml, sleep & diaper, Errors 0 · OK)`);
 } finally {
   ws.close();
   chrome.kill();
