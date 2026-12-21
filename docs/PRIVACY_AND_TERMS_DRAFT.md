@@ -3,8 +3,9 @@
 > **Status:** Draft v4.9-draft-1. **Pending independent legal review before public commercial launch.** This document does not constitute a GDPR compliance certification or medical-device declaration.
 
 ## 1. Educational & Non-Medical Notice
-- Nurture is a personal baby-care logging tool. It is **not a medical device** and does not provide medical advice, diagnosis, triage, or feeding prescriptions.
-- Always follow your clinician's guidance and **maintain an independent physical alarm** for newborn feedings.
+- Nurture is a personal baby-care logging tool. It is **not a medical device**, does **not detect medical emergencies**, and does not provide medical advice, diagnosis, triage, or feeding prescriptions. Clinical references included in the app are **pending pediatrician review**.
+- If a baby seems unwell or in danger, call **112** or **SNS 24 (808 24 24 24 in Portugal)** immediately. Always follow your clinician's guidance and **maintain an independent physical alarm** for newborn feedings.
+- **Deployment Scope:** Shared family coordination (migration `0010`) and new Edge Functions are prepared in source and tested locally, but **not deployed in production**.
 
 ## 2. Data Storage & Scope
 - **Local-only mode:** Works fully offline with no account; data stays in browser IndexedDB on your device.
