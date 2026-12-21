@@ -358,6 +358,17 @@ try {
       assert.notEqual(r.status, 'insufficient_data', `Must NOT treat "${q}" as a data query`);
       assert.match(r.answer, /112/, `Must include emergency line for "${q}"`);
     }
+
+    // 9. Expanded normal-question coverage without loosening leftover-word rule + other-caregiver insufficient_data
+    assert.equal(AI.answerQuestion({ question: 'Quando comeu pela última vez?', context: ctx, locale: 'pt-PT', now }).intent, 'last_feeding');
+    assert.equal(AI.answerQuestion({ question: 'Quantos cocós fez ontem?', context: ctx, locale: 'pt-PT', now }).intent, 'diaper');
+    assert.equal(AI.answerQuestion({ question: 'How much did she sleep yesterday?', context: ctx, locale: 'en', now }).intent, 'sleep');
+    assert.equal(AI.answerQuestion({ question: '¿Cuántas tomas hubo hoy?', context: ctx, locale: 'es-ES', now }).intent, 'feeding');
+    assert.equal(AI.answerQuestion({ question: 'Podes resumir as últimas 24 horas?', context: ctx, locale: 'pt-PT', now }).intent, 'summary_24h');
+    assert.equal(AI.answerQuestion({ question: 'O que devo falar na próxima consulta?', context: ctx, locale: 'pt-PT', now }).intent, 'summary_appointment');
+    const singleCgCtx = AI.buildBabyContext({ baby: babyA, records: [recs[1]], currentCaregiverId: 'c-me', now, timezone: 'Europe/Lisbon' });
+    const noOtherCg = AI.answerQuestion({ question: 'O que registou o outro cuidador?', context: singleCgCtx, locale: 'pt-PT', now });
+    assert.equal(noOtherCg.status, 'insufficient_data', 'No other caregiver records must return insufficient_data');
   });
 
   console.log(`\nALL V6.0/V6.1 COMPANION & PROACTIVE TESTS PASSED (${passed}/${passed}) [OFFLINE VERIFIED]`);

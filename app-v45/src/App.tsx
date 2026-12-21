@@ -601,7 +601,7 @@ export function App() {
     const startGen = scopeGenRef.current;
     if (!FamilyEngine.resolveAccess(familyScope).canWrite) throw new Error(t('fh_read_only'));
     const id = existingId || makeUuid();
-    const caregiverName = userEmail ? userEmail.split('@')[0] : demoMode ? demoCaregiver : 'Este dispositivo';
+    const caregiverName = userEmail ? userEmail.split('@')[0] : demoMode ? demoCaregiver : (locale === 'en' ? 'This device' : 'Este dispositivo');
     const payload = RecordMapping.buildRecordPayload(rec, caregiverName);
     if (scopeGenRef.current !== startGen) {
       throw new Error('O contexto da família mudou; guarda novamente no perfil ativo.');
@@ -1053,7 +1053,7 @@ export function App() {
             <form onSubmit={handleCreateBaby}>
               <div className="field">
                 <label htmlFor="ob-name">{t('baby_name')}</label>
-                <input id="ob-name" type="text" value={newBabyName} onChange={(e) => setNewBabyName(e.target.value)} placeholder="Ex.: Inês" required />
+                <input id="ob-name" type="text" value={newBabyName} onChange={(e) => setNewBabyName(e.target.value)} placeholder={locale === 'en' ? 'e.g. Emma' : 'Ex.: Inês'} required />
               </div>
               <div className="field">
                 <label htmlFor="ob-birth">{t('birth_datetime')}</label>
@@ -1070,7 +1070,7 @@ export function App() {
                 </div>
                 <div className="field" style={{ flex: 1 }}>
                   <label htmlFor="ob-gest">{t('gestation_opt')}</label>
-                  <input id="ob-gest" type="number" min={24} max={43} value={newBabyGest} onChange={(e) => setNewBabyGest(e.target.value)} placeholder="Ex.: 39" />
+                  <input id="ob-gest" type="number" min={24} max={43} value={newBabyGest} onChange={(e) => setNewBabyGest(e.target.value)} placeholder={locale === 'en' ? 'e.g. 39' : 'Ex.: 39'} />
                 </div>
               </div>
               <div className="row" style={{ marginTop: 8 }}>
@@ -1199,7 +1199,7 @@ export function App() {
                     <div className="stat-label"><IconGrowth size={14} /> {t('last_weight')}</div>
                     <div className="stat-value">{latestGrowth?.weight_g ? `${(latestGrowth.weight_g / 1000).toFixed(2)} kg` : '—'}</div>
                     <div className="stat-sub">
-                      {whoPercentile !== null ? `OMS P${whoPercentile}` : latestGrowth ? formatShortDate(localDateKey(latestGrowth.at)) : t('no_measurement')}
+                      {whoPercentile !== null ? `${locale === 'en' ? 'WHO' : 'OMS'} P${whoPercentile}` : latestGrowth ? formatShortDate(localDateKey(latestGrowth.at)) : t('no_measurement')}
                     </div>
                   </div>
                 </div>

@@ -44,7 +44,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
   const [showMoreKinds, setShowMoreKinds] = useState(false);
   const [clearSleepTimerOnSave, setClearSleepTimerOnSave] = useState(false);
   const [atInput, setAtInput] = useState(toLocalDateTimeInput());
-  const [method, setMethod] = useState<FeedMethod>(lastFeedMethod || baby.feeding || 'mixed');
+  const [method, setMethod] = useState<FeedMethod | ''>(lastFeedMethod || '');
   const [mlText, setMlText] = useState('');
   const [diaper, setDiaper] = useState<DiaperState | ''>('');
   const [minutesText, setMinutesText] = useState('');
@@ -68,7 +68,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
       setKind(editingRecord.type as SheetKind);
       setShowMoreKinds(['growth', 'health', 'food', 'memory', 'appointment', 'observation'].includes(editingRecord.type));
       setAtInput(toLocalDateTimeInput(new Date(editingRecord.at)));
-      setMethod(editingRecord.method || baby.feeding || 'mixed');
+      setMethod(editingRecord.method || '');
       setMlText(editingRecord.ml != null ? String(editingRecord.ml) : '');
       setDiaper(editingRecord.diaper || '');
       setMinutesText(editingRecord.minutes != null ? String(editingRecord.minutes) : '');
@@ -82,7 +82,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
       setKind(initialKind);
       setShowMoreKinds(['growth', 'health', 'food', 'memory', 'appointment', 'observation'].includes(initialKind));
       setAtInput(toLocalDateTimeInput(new Date()));
-      setMethod(lastFeedMethod || baby.feeding || 'mixed');
+      setMethod(lastFeedMethod || '');
       // Never invent a 100 ml default or fictitious sleep duration
       setMlText('');
       setDiaper(initialKind === 'diaper' ? 'wet' : '');
@@ -158,7 +158,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
           babyId: baby.id,
           type: kind,
           at: isoAt,
-          method: kind === 'feed' ? method : undefined,
+          method: kind === 'feed' ? (method || undefined) : undefined,
           ml: kind === 'feed' ? mlVal : undefined,
           minutes: kind === 'sleep' ? minVal : undefined,
           diaper: kind === 'diaper' ? (diaper || 'unknown') : kind === 'feed' && diaper ? diaper : undefined,
@@ -243,7 +243,13 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 <div className="chip-group">
                   {(['formula', 'expressed', 'breast', 'mixed'] as FeedMethod[]).map((m) => (
                     <button key={m} type="button" className={`chip ${method === m ? 'active' : ''}`} onClick={() => setMethod(m)}>
-                      {m === 'formula' ? 'Fórmula' : m === 'expressed' ? 'Leite materno' : m === 'breast' ? 'Peito' : 'Misto'}
+                      {m === 'formula'
+                        ? (locale === 'en' ? 'Formula' : 'Fórmula')
+                        : m === 'expressed'
+                          ? (locale === 'en' ? 'Expressed milk' : locale === 'es-ES' ? 'Leche materna' : 'Leite materno')
+                          : m === 'breast'
+                            ? (locale === 'en' ? 'Breast' : locale === 'es-ES' ? 'Pecho' : 'Peito')
+                            : (locale === 'en' ? 'Mixed' : locale === 'es-ES' ? 'Mixta' : 'Misto')}
                     </button>
                   ))}
                 </div>
@@ -376,7 +382,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
 
           <div className="field">
             <label htmlFor="ql-note">{t('ql_note')}</label>
-            <input id="ql-note" type="text" value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Observação curta" />
+            <input id="ql-note" type="text" value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder={locale === 'en' ? 'Short note' : locale === 'es-ES' ? 'Nota corta' : 'Observação curta'} />
           </div>
 
           {error && <p className="error-text" role="alert">{error}</p>}

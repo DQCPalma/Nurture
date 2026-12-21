@@ -58,16 +58,50 @@ function ago(text: string): string {
   return HELPERS_LOCALE === 'en' ? `${text}${h('ago_suffix')}` : `${h('ago')} ${text}`;
 }
 
-export function formatBabyAge(birthIso: string): string {
-  if (!birthIso) return h('age_unknown');
-  const birth = new Date(birthIso);
-  if (Number.isNaN(birth.getTime())) return h('age_unknown');
-  const diffDays = Math.max(0, Math.floor((Date.now() - birth.getTime()) / 86400000));
-  if (diffDays < 30) return diffDays === 1 ? `1 ${h('day')}` : `${diffDays} ${h('days')}`;
-  const months = Math.floor(diffDays / 30.4375);
-  const remDays = Math.floor(diffDays - months * 30.4375);
+export function calculateCalendarAge(birthStr?: string, now: Date = new Date()): { months: number; days: number } | null {
+  if (!birthStr) return null;
+  const datePart = String(birthStr).slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
+  if (!m) {
+    const fallback = new Date(birthStr);
+    if (Number.isNaN(fallback.getTime())) return null;
+    return calculateCalendarAge(localDateKey(fallback), now);
+  }
+  const by = Number(m[1]);
+  const bm = Number(m[2]) - 1;
+  const bd = Number(m[3]);
+  const ny = now.getFullYear();
+  const nm = now.getMonth();
+  const nd = now.getDate();
+
+  let months = (ny - by) * 12 + (nm - bm);
+  if (months < 0) return { months: 0, days: 0 };
+
+  const daysInMonth = (y: number, monthIdx: number) => new Date(y, monthIdx + 1, 0).getDate();
+  const anchorDay = Math.min(bd, daysInMonth(ny, nm));
+  if (nd < anchorDay) {
+    months -= 1;
+    if (months < 0) return { months: 0, days: 0 };
+    const prevMonthDate = new Date(ny, nm - 1, 1);
+    const py = prevMonthDate.getFullYear();
+    const pm = prevMonthDate.getMonth();
+    const prevAnchor = Math.min(bd, daysInMonth(py, pm));
+    const days = (daysInMonth(py, pm) - prevAnchor) + nd;
+    return { months, days };
+  }
+  return { months, days: nd - anchorDay };
+}
+
+export function formatBabyAge(birthIso: string, now: Date = new Date()): string {
+  const age = calculateCalendarAge(birthIso, now);
+  if (!age) return h('age_unknown');
+  const { months, days } = age;
+  if (months === 0) return days === 1 ? `1 ${h('day')}` : `${days} ${h('days')}`;
   const mLabel = months === 1 ? `1 ${h('month')}` : `${months} ${h('months')}`;
-  if (months < 12 && remDays > 0) return `${mLabel} ${h('and')} ${remDays} d`;
+  if (months < 12 && days > 0) {
+    const dLabel = days === 1 ? `1 ${h('day')}` : `${days} ${h('days')}`;
+    return `${mLabel} ${h('and')} ${dLabel}`;
+  }
   return mLabel;
 }
 

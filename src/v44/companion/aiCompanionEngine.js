@@ -103,23 +103,23 @@
   // prevents a data intent from firing and falls back to unsupported + emergency line.
   const DATA_GRAMMAR_WORDS = new Set([
     // EN question / filler / measures / periods
-    'how', 'much', 'many', 'when', 'what', 'was', 'were', 'did', 'has', 'have', 'is', 'are', 'the', 'a', 'an',
-    'in', 'on', 'for', 'of', 'to', 'at', 'by', 'from', 'between', 'and', 'last', 'past', 'next', 'upcoming', 'total', 'average',
+    'how', 'much', 'many', 'when', 'what', 'was', 'were', 'did', 'has', 'have', 'is', 'are', 'the', 'a', 'an', 'she', 'he',
+    'in', 'on', 'for', 'of', 'to', 'at', 'by', 'from', 'between', 'and', 'last', 'past', 'next', 'upcoming', 'total', 'average', 'summarize', 'summary', 'discuss', 'ask',
     'feed', 'feeds', 'feeding', 'feedings', 'milk', 'ml', 'formula', 'breastfeed', 'diaper', 'diapers', 'wet', 'dirty',
     'sleep', 'slept', 'nap', 'naps', 'weight', 'length', 'height', 'growth', 'appointment', 'appointments', 'visit', 'visits',
     'caregiver', 'other', 'handover', 'log', 'logged', 'record', 'records', 'recorded', 'baby', 'my',
     'today', 'yesterday', 'day', 'before', 'days', 'hour', 'hours', 'h', '24h', '7d', '3d', 'week',
     // PT-PT question / filler / measures / periods
-    'quanto', 'quanta', 'quantos', 'quantas', 'quando', 'qual', 'quais', 'que', 'foi', 'foram', 'fez', 'tem', 'teve', 'ha',
-    'o', 'a', 'os', 'as', 'um', 'uma', 'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas', 'com', 'entre', 'e', 'para', 'por',
-    'toma', 'tomas', 'leite', 'bebeu', 'mamar', 'mamada', 'biberon', 'biberao', 'alimentacao', 'fralda', 'fraldas', 'xixi', 'coco',
+    'quanto', 'quanta', 'quantos', 'quantas', 'quando', 'qual', 'quais', 'que', 'foi', 'foram', 'fez', 'tem', 'teve', 'ha', 'podes', 'resumir', 'resumo', 'devo', 'falar',
+    'o', 'a', 'os', 'as', 'um', 'uma', 'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas', 'com', 'entre', 'e', 'para', 'por', 'pela', 'pelo', 'vez',
+    'toma', 'tomas', 'leite', 'bebeu', 'comeu', 'mamar', 'mamada', 'biberon', 'biberao', 'alimentacao', 'fralda', 'fraldas', 'xixi', 'coco', 'cocos',
     'sono', 'dormiu', 'sesta', 'sestas', 'peso', 'comprimento', 'altura', 'crescimento', 'consulta', 'consultas',
     'cuidador', 'outro', 'outra', 'registou', 'registos', 'registo', 'passagem', 'turno', 'bebe', 'meu', 'minha',
     'hoje', 'ontem', 'anteontem', 'dia', 'dias', 'hora', 'horas', 'ultimo', 'ultima', 'ultimos', 'ultimas', 'proximo', 'proxima', 'semana',
     // ES-ES question / filler / measures / periods
-    'cuanto', 'cuanta', 'cuantos', 'cuantas', 'cuando', 'cual', 'cuales', 'fue', 'fueron', 'hizo', 'tiene', 'tuvo',
+    'cuanto', 'cuanta', 'cuantos', 'cuantas', 'cuando', 'cual', 'cuales', 'fue', 'fueron', 'hizo', 'hubo', 'tiene', 'tuvo',
     'el', 'la', 'los', 'las', 'un', 'una', 'del', 'al', 'en', 'con', 'y', 'para',
-    'leche', 'bebio', 'tomo', 'biberon', 'alimentacion', 'panal', 'panales', 'pipi', 'caca',
+    'leche', 'bebio', 'tomo', 'comio', 'biberon', 'alimentacion', 'panal', 'panales', 'pipi', 'caca',
     'sueno', 'durmio', 'siesta', 'siestas', 'longitud', 'crecimiento', 'cita', 'citas',
     'otro', 'otra', 'registro', 'registros', 'relevo', 'mi',
     'hoy', 'ayer', 'anteayer', 'proximo', 'proxima',
@@ -519,13 +519,31 @@
     const inPeriod = filterByPeriod(scoped, period, nowMs, tz);
     const refsOf = (arr) => arr.slice(0, 20).map((r) => ({ id: r.id || null, at: r.at, type: r.type || r.collection || 'record' }));
 
-    // 3. Other caregiver handover intent
+    // 3. Other caregiver handover intent (insufficient_data when no other caregiver has logged)
     if (/(outro\s+cuidador|other\s+caregiver|otro\s+cuidador|handover|passagem\s+de\s+turno|relevo)/i.test(lower)) {
       const hd = context?.handoverDelta || { fallbackTo24h: true, feeds: 0, ml: 0, diapers: 0, sleepMin: 0 };
+      if (hd.fallbackTo24h) {
+        return {
+          status: 'insufficient_data',
+          intent: 'other_caregiver',
+          period: { kind: 'since_other_caregiver' },
+          locale: loc,
+          babyId,
+          answer: loc === 'pt-PT'
+            ? `Ainda não existem registos de outro cuidador para ${babyName}.`
+            : loc === 'es-ES'
+              ? `Aún no hay registros de otro cuidador para ${babyName}.`
+              : `No entries from another caregiver have been recorded yet for ${babyName}.`,
+          calculation: hd,
+          recordRefs: [],
+          sources: [],
+          meta: ENGINE_META,
+        };
+      }
       return {
         status: 'grounded',
         intent: 'other_caregiver',
-        period: { kind: hd.fallbackTo24h ? 'rolling24h' : 'since_other_caregiver' },
+        period: { kind: 'since_other_caregiver' },
         locale: loc,
         babyId,
         answer: MSG.caregiver(hd),
@@ -534,6 +552,16 @@
         sources: [{ id: 'records-handover', source: 'Authorized local caregiver records', date: context?.meta?.generatedAt }],
         meta: ENGINE_META,
       };
+    }
+
+    // 3b. Route explicit summary questions ("resumir as últimas 24 horas", "falar na próxima consulta") to generateSummary
+    if (/(resumir|resumo|summar)/i.test(lower) && /24\s*h|24\s*hora/i.test(lower)) {
+      const sum = generateSummary('24h', context);
+      return { status: 'grounded', intent: 'summary_24h', period: { kind: 'rolling24h' }, locale: loc, babyId, answer: `${sum.text} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
+    }
+    if (/(falar|discuss|ask|pergunt).*(consult|appoint|cita|pediatr)/i.test(lower)) {
+      const sum = generateSummary('pediatricAppointment', context);
+      return { status: 'grounded', intent: 'summary_appointment', period: { kind: 'upcoming' }, locale: loc, babyId, answer: `${sum.text} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
     }
 
     // 4. Vaccination intent (never hijacked by appointments; honestly states unverified)
@@ -592,7 +620,7 @@
     }
 
     // 6. Last feeding intent (never hijack "last N days" / "last 24h" range queries)
-    if (!isRangePhrase && (/(last|[uú]ltim[oa]|when|quando|cu[aá]ndo).*(feed|milk|leite|leche|toma|biber|\bmamar\b|\bmamada\b)/i.test(lower) || /(feed|toma|biber).*(last|[uú]ltim[oa])/i.test(lower))) {
+    if (!isRangePhrase && (/(last|[uú]ltim[oa]|when|quando|cu[aá]ndo).*(feed|milk|leite|leche|toma|biber|\bmamar\b|\bmamada\b|comeu|comi[oó])/i.test(lower) || /(feed|toma|biber|comeu|comi[oó]).*(last|[uú]ltim[oa])/i.test(lower))) {
       const allFeeds = scoped.filter((r) => r.type === 'feed').sort((a, b) => (toMs(b.at) || 0) - (toMs(a.at) || 0));
       if (!allFeeds.length) {
         return { status: 'insufficient_data', intent: 'last_feeding', period: { kind: 'latest' }, locale: loc, babyId, answer: MSG.noLastFeed, sources: [KNOWLEDGE_BASE[0]], recordRefs: [], meta: ENGINE_META };
