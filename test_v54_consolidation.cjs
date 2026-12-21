@@ -282,6 +282,19 @@ async function run() {
     }
   });
 
+  await test('Windows RC identity is strictly isolated from production Nurture (appId, productName, userData, shortcut)', () => {
+    const winPkg = JSON.parse(fs.readFileSync('./native/windows/package.json', 'utf8'));
+    const winMain = fs.readFileSync('./native/windows/main.cjs', 'utf8');
+    if (/-rc/i.test(winPkg.version)) {
+      assert.notEqual(winPkg.build.appId, 'pt.francisco.babycare', 'Windows RC appId must not match production pt.francisco.babycare');
+      assert.equal(winPkg.build.appId, 'pt.francisco.babycare.rc');
+      assert.notEqual(winPkg.build.productName, 'Nurture', 'Windows RC productName must not match production Nurture');
+      assert.equal(winPkg.build.productName, 'Nurture RC');
+      assert.equal(winPkg.build.nsis.shortcutName, 'Nurture RC');
+      assert.ok(winMain.includes("app.setPath('userData',path.join(app.getPath('appData'),'Nurture RC'))"), 'Windows RC main.cjs must isolate userData to Nurture RC');
+    }
+  });
+
   console.log(`\nV5.4 consolidation: ${passed} tests passed`);
 }
 run().catch((e) => { console.error('FAIL:', e); process.exit(1); });

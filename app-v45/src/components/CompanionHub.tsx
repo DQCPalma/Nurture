@@ -25,9 +25,21 @@ export function CompanionHub({
   const [question, setQuestion] = useState('');
   const [chatLog, setChatLog] = useState<Array<{ q: string; a: string; status: string; sources: any[] }>>([]);
   const [summaryKind, setSummaryKind] = useState<string>('24h');
-  const [quietEnabled, setQuietEnabled] = useState(true);
-  const [ackKeys, setAckKeys] = useState<string[]>([]);
-  const [snoozedUntil, setSnoozedUntil] = useState<Record<string, string>>({});
+  const [quietEnabled, setQuietEnabled] = useState<boolean>(() => {
+    try { return JSON.parse(localStorage.getItem('nurture-proactive-state-v1') || '{}').quietEnabled ?? true; } catch { return true; }
+  });
+  const [ackKeys, setAckKeys] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('nurture-proactive-state-v1') || '{}').ackKeys || []; } catch { return []; }
+  });
+  const [snoozedUntil, setSnoozedUntil] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(localStorage.getItem('nurture-proactive-state-v1') || '{}').snoozedUntil || {}; } catch { return {}; }
+  });
+
+  React.useEffect(() => {
+    try {
+      localStorage.setItem('nurture-proactive-state-v1', JSON.stringify({ quietEnabled, ackKeys, snoozedUntil }));
+    } catch {}
+  }, [quietEnabled, ackKeys, snoozedUntil]);
 
   const context = useMemo(
     () => AICompanion.buildBabyContext({ baby: activeBaby, records, now: new Date() }),

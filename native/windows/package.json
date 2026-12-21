@@ -1,6 +1,6 @@
 {
   "name": "nurture-babycare",
-  "productName": "Nurture",
+  "productName": "Nurture RC",
   "version": "7.0.0-rc.1",
   "private": true,
   "main": "main.cjs",
@@ -17,8 +17,8 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "pt.francisco.babycare",
-    "productName": "Nurture",
+    "appId": "pt.francisco.babycare.rc",
+    "productName": "Nurture RC",
     "files": [
       "main.cjs",
       "preload.cjs",
@@ -32,7 +32,8 @@
       "oneClick": false,
       "perMachine": false,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nurture RC"
     },
     "publish": [
       {
@@ -42,7 +43,7 @@
         "releaseType": "prerelease"
       }
     ],
-    "artifactName": "Nurture-Setup-${version}.${ext}"
+    "artifactName": "Nurture-RC-Setup-${version}.${ext}"
   },
   "dependencies": {
     "electron-updater": "6.6.2"

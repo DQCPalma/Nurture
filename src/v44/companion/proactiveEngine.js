@@ -13,17 +13,31 @@
 
   const VACCINATION_REF = {
     source: 'DGS Portugal — Programa Nacional de Vacinação (PNV)',
+    url: 'https://www.dgs.pt/paginas-de-sistema/saude-de-a-a-z/programa-nacional-de-vacinacao.aspx',
     jurisdiction: 'Portugal (DGS)',
-    reviewDate: '2026-01-15',
+    reviewDate: 'not verified',
+    verificationStatus: 'not verified — requires pediatrician review',
     checkpointsMonths: [2, 4, 6, 12, 18],
   };
 
   const MILESTONE_REF = {
     source: 'CDC — Learn the Signs. Act Early. (2022 Revised Milestones)',
+    url: 'https://www.cdc.gov/ncbddd/actearly/milestones/index.html',
     jurisdiction: 'US / International reference (CDC)',
-    reviewDate: '2026-01-15',
+    reviewDate: 'not verified',
+    verificationStatus: 'not verified — requires pediatrician review',
     checkpointsMonths: [2, 4, 6, 9, 12, 15, 18, 24],
   };
+
+  function isDiaperLike(r) {
+    return (
+      r.type === 'diaper' ||
+      r.pee === 'yes' || r.pee === 'little' ||
+      r.poo === 'yes' || r.poo === 'little' ||
+      r.kind === 'wet' || r.kind === 'dirty' || r.kind === 'both' ||
+      r.diaper === 'wet' || r.diaper === 'dirty' || r.diaper === 'both'
+    );
+  }
 
   function getHourInTimezone(date, timeZone) {
     if (!timeZone) return date.getHours();
@@ -50,6 +64,10 @@
     const ackSet = new Set(acknowledgedKeys || []);
     const babyId = baby?.id || 'baby';
     const scoped = (records || []).filter((r) => !baby?.id || r.babyId === baby.id || r.baby === baby.id);
+    const historical = scoped.filter((r) => {
+      const ms = Date.parse(r.at);
+      return Number.isFinite(ms) && ms <= nowMs;
+    });
 
     const signals = [];
     const seenKeys = new Set();
@@ -58,18 +76,23 @@
       const snoozeExp = snoozedUntil[sig.dedupKey];
       if (snoozeExp && Date.parse(snoozeExp) > nowMs) return;
       seenKeys.add(sig.dedupKey);
+      const suppressed = quiet && sig.priority !== 'high';
+      const deliveryChannel = sig.clinicalVerificationRequired
+        ? 'in_app_reference_only'
+        : (!suppressed && (sig.priority === 'high' || sig.priority === 'medium') ? 'local_notification_candidate' : 'in_app_insight');
       signals.push({
         ...sig,
         isMedicalFact: false,
-        disclaimer: 'Informational pattern only; not medical advice or diagnosis.',
-        suppressedByQuietHours: quiet && sig.priority !== 'high',
+        deliveryChannel,
+        disclaimer: 'Informational pattern only; not medical advice, schedule, or diagnosis.',
+        suppressedByQuietHours: suppressed,
       });
     };
 
-    // 1. Adaptive feeding interval pattern
-    const feeds = scoped.filter((r) => r.type === 'feed' && Number.isFinite(Date.parse(r.at)))
+    // 1. Adaptive feeding interval pattern (historical only, never stale >24h, never a medical schedule)
+    const feeds = historical.filter((r) => r.type === 'feed')
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-    if (feeds.length >= 2) {
+    if (feeds.length >= 2 && (nowMs - Date.parse(feeds[0].at)) <= 24 * 3600000) {
       const intervals = [];
       for (let i = 0; i < Math.min(feeds.length - 1, 6); i++) {
         const diffMin = (Date.parse(feeds[i].at) - Date.parse(feeds[i + 1].at)) / 60000;
@@ -78,20 +101,20 @@
       if (intervals.length) {
         const avgMin = Math.round(intervals.reduce((a, b) => a + b, 0) / intervals.length);
         const nextExpectedMs = Date.parse(feeds[0].at) + avgMin * 60000;
-        if (nextExpectedMs <= nowMs + 30 * 60000) {
+        if (nextExpectedMs <= nowMs + 30 * 60000 && nextExpectedMs >= nowMs - 6 * 3600000) {
           pushSignal({
             dedupKey: `feed-pattern:${babyId}:${feeds[0].at}`,
             kind: 'adaptive_feeding_window',
             priority: 'medium',
-            title: `Typical feeding window approaching (~${avgMin} min average interval)`,
+            title: `Typical feeding window approaching (~${avgMin} min average interval; informational pattern, not a medical schedule)`,
             scheduledAt: new Date(nextExpectedMs).toISOString(),
           });
         }
       }
     }
 
-    // 2. Sleep pattern signal (24h sleep logged)
-    const sleeps24 = scoped.filter((r) => r.type === 'sleep' && Date.parse(r.at) >= nowMs - 24 * 3600000);
+    // 2. Sleep pattern signal (24h historical sleep logged)
+    const sleeps24 = historical.filter((r) => r.type === 'sleep' && Date.parse(r.at) >= nowMs - 24 * 3600000);
     if (sleeps24.length > 0) {
       const totalMin = sleeps24.reduce((s, x) => s + (Number(x.durationMin ?? x.minutes) || 0), 0);
       pushSignal({
@@ -103,9 +126,9 @@
       });
     }
 
-    // 3. Diaper completeness check (last 24h)
-    const diapers24 = scoped.filter((r) => r.type === 'diaper' && Date.parse(r.at) >= nowMs - 24 * 3600000);
-    if (diapers24.length === 0 && scoped.length > 0) {
+    // 3. Diaper completeness check (last 24h historical, including combined feed+diaper events)
+    const diapers24 = historical.filter((r) => isDiaperLike(r) && Date.parse(r.at) >= nowMs - 24 * 3600000);
+    if (diapers24.length === 0 && historical.length > 0) {
       pushSignal({
         dedupKey: `diaper-gap:${babyId}:${nowDate.toISOString().slice(0, 10)}`,
         kind: 'diaper_completeness',
@@ -115,8 +138,8 @@
       });
     }
 
-    // 4. Growth checkup cadence (> 30 days since last growth measurement)
-    const growths = scoped.filter((r) => (r.type === 'growth' || r.collection === 'growth_measurements') && Number.isFinite(Date.parse(r.at)))
+    // 4. Growth checkup cadence (> 30 days since last historical growth measurement)
+    const growths = historical.filter((r) => r.type === 'growth' || r.collection === 'growth_measurements')
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     if (growths.length > 0) {
       const daysSince = Math.floor((nowMs - Date.parse(growths[0].at)) / 86400000);
@@ -156,8 +179,11 @@
           title: `Reference vaccination checkpoint around ${ageMonths} months — confirm schedule with your clinic`,
           scheduledAt: nowDate.toISOString(),
           source: VACCINATION_REF.source,
+          url: VACCINATION_REF.url,
           jurisdiction: VACCINATION_REF.jurisdiction,
           reviewDate: VACCINATION_REF.reviewDate,
+          verificationStatus: VACCINATION_REF.verificationStatus,
+          clinicalVerificationRequired: true,
         });
       }
       if (MILESTONE_REF.checkpointsMonths.includes(ageMonths)) {
@@ -168,8 +194,11 @@
           title: `Developmental milestone reference window (${ageMonths} months) — review observations with pediatrician`,
           scheduledAt: nowDate.toISOString(),
           source: MILESTONE_REF.source,
+          url: MILESTONE_REF.url,
           jurisdiction: MILESTONE_REF.jurisdiction,
           reviewDate: MILESTONE_REF.reviewDate,
+          verificationStatus: MILESTONE_REF.verificationStatus,
+          clinicalVerificationRequired: true,
         });
       }
     }

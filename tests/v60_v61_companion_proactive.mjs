@@ -210,6 +210,33 @@ try {
     assert.match(feedEs.answer, /Período/);
   });
 
+  test('P2/P3 Proactive engine: excludes future-dated & stale signals, counts combined feed+diaper, separates delivery channels, and marks unverified clinical refs honestly', () => {
+    const now = new Date('2026-12-20T14:00:00Z');
+    const baby = { id: 'b-p2', name: 'Baby P2', birth: '2026-10-15' }; // ~2 months
+    // Combined feed+diaper in last 24h + future-dated feed + stale 3-day-old feed
+    const recs = [
+      { id: 'f-stale', babyId: 'b-p2', type: 'feed', at: '2026-12-17T10:00:00Z', ml: 100 },
+      { id: 'f-combo', babyId: 'b-p2', type: 'feed', at: '2026-12-20T10:00:00Z', ml: 120, pee: 'yes' },
+      { id: 'f-future', babyId: 'b-p2', type: 'feed', at: '2026-12-25T10:00:00Z', ml: 150 },
+    ];
+    const out = Proactive.analyzeProactiveSignals({ baby, records: recs, prefs: { quietHoursEnabled: false }, now });
+    // Combined feed+diaper prevents false diaper_completeness alert
+    assert.equal(out.signals.some((s) => s.kind === 'diaper_completeness'), false, 'Combined feed+diaper must satisfy diaper completeness');
+    // Stale/future feeds must not emit adaptive_feeding_window
+    assert.equal(out.signals.some((s) => s.kind === 'adaptive_feeding_window'), false, 'Stale/future feeds must not emit adaptive feeding window');
+    // Unverified vaccination & milestone refs are in_app_reference_only, never background notifications
+    const vax = out.signals.find((s) => s.kind === 'vaccination_schedule');
+    const ms = out.signals.find((s) => s.kind === 'milestone_reminder');
+    assert.ok(vax && ms, 'Expected vaccination and milestone reference signals at 2m');
+    assert.equal(vax.deliveryChannel, 'in_app_reference_only');
+    assert.equal(ms.deliveryChannel, 'in_app_reference_only');
+    assert.equal(vax.reviewDate, 'not verified');
+    assert.equal(ms.reviewDate, 'not verified');
+    assert.equal(vax.clinicalVerificationRequired, true);
+    assert.ok(vax.url.startsWith('https://www.dgs.pt/'));
+    assert.ok(ms.url.startsWith('https://www.cdc.gov/'));
+  });
+
   console.log(`\nALL V6.0/V6.1 COMPANION & PROACTIVE TESTS PASSED (${passed}/${passed}) [OFFLINE VERIFIED]`);
 } finally {
   globalThis.fetch = origFetch;
