@@ -61,19 +61,104 @@
     },
   ];
 
-  const BLOCKED_CLINICAL_RE = /\b(diagnos|dose|dosag|mg\/kg|antibiot|paracetamol|ibuprofen|prescri|medicament|receit|treat|curar|doen[cç]a)\b/i;
+  const BLOCKED_CLINICAL_RE = /\b(diagn[oó]s|dose|dosag|dosis|mg\/kg|antibi[oó]t|paracetamol|ibuprofen|prescri|medicament|receit|receta|treat|tratar|curar|doen[cç]a|enfermedad)/i;
+
+  function normLocale(loc) {
+    const s = String(loc || 'en').toLowerCase();
+    if (s.startsWith('pt')) return 'pt-PT';
+    if (s.startsWith('es')) return 'es-ES';
+    return 'en';
+  }
+
+  function dayKeyInTz(ms, tz = 'Europe/Lisbon') {
+    try {
+      const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+      return fmt.format(new Date(ms));
+    } catch {
+      return new Date(ms).toISOString().slice(0, 10);
+    }
+  }
+
+  function isDiaperLike(r) {
+    return (
+      r.type === 'diaper' ||
+      r.pee === 'yes' || r.pee === 'little' || r.pee === 'unknown' ||
+      r.poo === 'yes' || r.poo === 'little' || r.poo === 'unknown' ||
+      r.kind === 'wet' || r.kind === 'dirty' || r.kind === 'both' ||
+      r.diaper === 'wet' || r.diaper === 'dirty' || r.diaper === 'both' || r.diaper === 'unknown'
+    );
+  }
+
+  function isWet(r) {
+    return r.pee === 'yes' || r.pee === 'little' || r.kind === 'wet' || r.kind === 'both' || r.diaper === 'wet' || r.diaper === 'both';
+  }
+
+  function isDirty(r) {
+    return r.poo === 'yes' || r.poo === 'little' || r.kind === 'dirty' || r.kind === 'both' || r.diaper === 'dirty' || r.diaper === 'both';
+  }
+
+  function isUnknownDiaper(r) {
+    return r.pee === 'unknown' || r.poo === 'unknown' || r.diaper === 'unknown';
+  }
+
+  function hasMeasuredMl(r) {
+    return r.ml !== null && r.ml !== undefined && r.ml !== '' && Number.isFinite(Number(r.ml));
+  }
+
+  function parsePeriodFromQuestion(q, nowMs, tz) {
+    const lower = q.toLowerCase();
+    const isoMatch = q.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+    if (isoMatch) {
+      return { kind: 'specific_date', dateKey: isoMatch[1], label: isoMatch[1] };
+    }
+    const dmyMatch = q.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
+    if (dmyMatch) {
+      const key = `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
+      return { kind: 'specific_date', dateKey: key, label: key };
+    }
+    const customDays = lower.match(/(?:last|past|últim[oa]s?|ultim[oa]s?)\s+(\d{1,2})\s*(?:days?|dias?|días?)/i);
+    if (customDays) {
+      const days = Math.max(1, Math.min(90, parseInt(customDays[1], 10)));
+      return { kind: days === 7 ? '7day' : 'custom_days', days, fromMs: nowMs - days * 86400000, toMs: nowMs, label: `${days}d` };
+    }
+    if (/\b(yesterday|ontem|ayer)\b/i.test(lower)) {
+      const yKey = dayKeyInTz(nowMs - 86400000, tz);
+      return { kind: 'yesterday', dateKey: yKey, label: yKey };
+    }
+    if (/\b(today|hoje|hoy)\b/i.test(lower) && !/24\s*h/i.test(lower)) {
+      const tKey = dayKeyInTz(nowMs, tz);
+      return { kind: 'today', dateKey: tKey, label: tKey };
+    }
+    if (/\b(7\s*days?|7\s*dias?|7\s*días?|week|semana)\b/i.test(lower)) {
+      return { kind: '7day', days: 7, fromMs: nowMs - 7 * 86400000, toMs: nowMs, label: '7d' };
+    }
+    return { kind: 'rolling24h', fromMs: nowMs - 24 * 3600000, toMs: nowMs, label: '24h' };
+  }
+
+  function filterByPeriod(records, period, nowMs, tz) {
+    return records.filter((r) => {
+      const ms = toMs(r.at);
+      if (ms === null || ms > nowMs) return false;
+      if (period.kind === 'today' || period.kind === 'yesterday' || period.kind === 'specific_date') {
+        return dayKeyInTz(ms, tz) === period.dateKey;
+      }
+      return ms >= period.fromMs && ms <= period.toMs;
+    });
+  }
 
   function toMs(iso) {
     const t = Date.parse(iso);
     return Number.isFinite(t) ? t : null;
   }
 
-  function buildBabyContext({ baby, records = [], currentCaregiverId = null, now = new Date() } = {}) {
+  function buildBabyContext({ baby, records = [], currentCaregiverId = null, now = new Date(), timezone = 'Europe/Lisbon' } = {}) {
     const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
     const h24 = nowMs - 24 * 3600000;
     const d7 = nowMs - 7 * 24 * 3600000;
     const babyId = baby?.id || null;
-    const scoped = (records || []).filter((r) => !babyId || r.babyId === babyId || r.baby === babyId);
+    const allScoped = (records || []).filter((r) => !babyId || r.babyId === babyId || r.baby === babyId);
+    const futureRecords = allScoped.filter((r) => { const ms = toMs(r.at); return ms !== null && ms > nowMs; });
+    const scoped = allScoped.filter((r) => { const ms = toMs(r.at); return ms !== null && ms <= nowMs; });
 
     const feeds24 = [], feeds7d = [], sleeps24 = [], diapers24 = [], growths = [], appointments = [], observations = [];
     for (const r of scoped) {
@@ -82,11 +167,14 @@
       if (r.type === 'feed') {
         if (ms >= h24 && ms <= nowMs) feeds24.push(r);
         if (ms >= d7 && ms <= nowMs) feeds7d.push(r);
-      } else if (r.type === 'sleep') {
+      }
+      if (r.type === 'sleep') {
         if (ms >= h24 && ms <= nowMs) sleeps24.push(r);
-      } else if (r.type === 'diaper') {
+      }
+      if (isDiaperLike(r)) {
         if (ms >= h24 && ms <= nowMs) diapers24.push(r);
-      } else if (r.type === 'growth' || r.collection === 'growth_measurements') {
+      }
+      if (r.type === 'growth' || r.collection === 'growth_measurements') {
         growths.push(r);
       } else if (r.type === 'appointment' || r.collection === 'appointments') {
         appointments.push(r);
@@ -94,12 +182,16 @@
         observations.push(r);
       }
     }
+    // Upcoming appointments may be future-dated
+    for (const r of futureRecords) {
+      if (r.type === 'appointment' || r.collection === 'appointments') appointments.push(r);
+    }
 
-    const measuredFeeds24 = feeds24.filter((f) => Number.isFinite(Number(f.ml)));
+    const measuredFeeds24 = feeds24.filter(hasMeasuredMl);
     const totalMl24 = measuredFeeds24.reduce((s, f) => s + Number(f.ml), 0);
     const totalSleepMin24 = sleeps24.reduce((s, x) => s + (Number(x.durationMin ?? x.minutes) || 0), 0);
-    const wet24 = diapers24.filter((d) => d.pee === 'yes' || d.pee === 'little' || d.kind === 'wet' || d.kind === 'both').length;
-    const dirty24 = diapers24.filter((d) => d.poo === 'yes' || d.poo === 'little' || d.kind === 'dirty' || d.kind === 'both').length;
+    const wet24 = diapers24.filter(isWet).length;
+    const dirty24 = diapers24.filter(isDirty).length;
 
     growths.sort((a, b) => (toMs(b.at) || 0) - (toMs(a.at) || 0));
     const latestGrowth = growths[0] || null;
@@ -149,9 +241,11 @@
     }
 
     return {
-      meta: { ...ENGINE_META, generatedAt: new Date(nowMs).toISOString() },
+      meta: { ...ENGINE_META, generatedAt: new Date(nowMs).toISOString(), timezone },
       baby: { id: babyId, name: baby?.name || 'Baby', ageDays },
       handoverDelta,
+      scopedRecords: scoped,
+      futureRecordsExcluded: futureRecords.filter((r) => r.type !== 'appointment' && r.collection !== 'appointments').length,
       facts: {
         feeds24Count: feeds24.length,
         measuredFeeds24Count: measuredFeeds24.length,
@@ -176,68 +270,231 @@
     };
   }
 
-  function answerQuestion({ question, context }) {
+  function answerQuestion({ question, context, locale = 'en', now } = {}) {
+    const loc = normLocale(locale);
     const q = String(question || '').trim();
+    const tz = context?.meta?.timezone || 'Europe/Lisbon';
+    const nowMs = now ? (now instanceof Date ? now.getTime() : Date.parse(now)) : (toMs(context?.meta?.generatedAt) || Date.now());
+    const scoped = context?.scopedRecords || [];
+    const babyId = context?.baby?.id || null;
+    const babyName = context?.baby?.name || 'Baby';
+
+    const MSG = {
+      'pt-PT': {
+        empty: 'Faz uma pergunta sobre alimentação, sono, fraldas, crescimento ou consultas.',
+        safety: 'A Nurture não diagnostica doenças, não prescreve tratamentos nem calcula doses de medicamentos. Consulta o pediatra ou liga para o SNS 24 (808 24 24 24) / emergência médica.',
+        unsupported: 'Esta pergunta está fora do âmbito suportado pela Nurture (alimentação, sono, fraldas, crescimento e consultas). Não foi gerado nenhum resumo genérico.',
+        noFeed: (p) => `Sem registos de alimentação suficientes no período (${p}) para ${babyName}.`,
+        noLastFeed: `Ainda não existem tomas registadas para ${babyName}.`,
+        lastFeed: (at, mins, mlText) => `Última toma de ${babyName}: ${at} (há ${mins} min)${mlText}.`,
+        feedAns: (p, cnt, meas, ml, unmeas, fut) => `Período ${p} (${babyName}): ${cnt} toma(s), ${meas} com volume medido (${ml} ml total)${unmeas ? `, ${unmeas} sem volume medido` : ''}.${fut ? ` (${fut} registo(s) futuro(s) excluído(s).)` : ''}`,
+        noDiaper: (p) => `Sem registos de fralda no período (${p}) para ${babyName}.`,
+        diaperAns: (p, cnt, wet, dirty, unk) => `Período ${p} (${babyName}): ${cnt} registo(s) de fralda (${wet} xixi, ${dirty} cocó${unk ? `, ${unk} desconhecido` : ''}).`,
+        noSleep: (p) => `Sem registos de sono no período (${p}) para ${babyName}.`,
+        sleepAns: (p, cnt, mins) => `Período ${p} (${babyName}): ${cnt} sessão(ões) de sono, total ${mins} min.`,
+        noGrowth: `Ainda não existem medições de crescimento registadas para ${babyName}.`,
+        growthAns: (at, w, l) => `Última medição de crescimento (${at}) para ${babyName}: peso ${w} g, comprimento ${l} cm.`,
+        noAppt: `Sem consultas futuras agendadas para ${babyName}.`,
+        apptAns: (cnt, first) => `${cnt} consulta(s) futura(s) para ${babyName}. Próxima: ${first.title || 'Consulta'} (${first.at}).`,
+      },
+      'es-ES': {
+        empty: 'Haz una pregunta sobre alimentación, sueño, pañales, crecimiento o citas.',
+        safety: 'Nurture no diagnostica enfermedades, no prescribe tratamientos ni calcula dosis de medicamentos. Consulta con tu pediatra o servicios de urgencias.',
+        unsupported: 'Esta pregunta está fuera del alcance soportado por Nurture (alimentación, sueño, pañales, crecimiento y citas). No se generó ningún resumen genérico.',
+        noFeed: (p) => `Sin registros de alimentación suficientes en el período (${p}) para ${babyName}.`,
+        noLastFeed: `Aún no hay tomas registradas para ${babyName}.`,
+        lastFeed: (at, mins, mlText) => `Última toma de ${babyName}: ${at} (hace ${mins} min)${mlText}.`,
+        feedAns: (p, cnt, meas, ml, unmeas, fut) => `Período ${p} (${babyName}): ${cnt} toma(s), ${meas} con volumen medido (${ml} ml total)${unmeas ? `, ${unmeas} sin volumen medido` : ''}.${fut ? ` (${fut} registro(s) futuro(s) excluido(s).)` : ''}`,
+        noDiaper: (p) => `Sin registros de pañal en el período (${p}) para ${babyName}.`,
+        diaperAns: (p, cnt, wet, dirty, unk) => `Período ${p} (${babyName}): ${cnt} registro(s) de pañal (${wet} pipí, ${dirty} caca${unk ? `, ${unk} desconocido` : ''}).`,
+        noSleep: (p) => `Sin registros de sueño en el período (${p}) para ${babyName}.`,
+        sleepAns: (p, cnt, mins) => `Período ${p} (${babyName}): ${cnt} sesión(es) de sueño, total ${mins} min.`,
+        noGrowth: `Aún no hay mediciones de crecimiento registradas para ${babyName}.`,
+        growthAns: (at, w, l) => `Última medición de crecimiento (${at}) para ${babyName}: peso ${w} g, longitud ${l} cm.`,
+        noAppt: `Sin citas futuras programadas para ${babyName}.`,
+        apptAns: (cnt, first) => `${cnt} cita(s) futura(s) para ${babyName}. Próxima: ${first.title || 'Cita'} (${first.at}).`,
+      },
+      en: {
+        empty: 'Ask a question about feeding, sleep, diapers, growth, or appointments.',
+        safety: 'Nurture cannot diagnose medical conditions, prescribe treatments, or calculate medication doses. Please consult your pediatrician or local emergency services.',
+        unsupported: 'This question is outside Nurture supported intents (feeding, sleep, diapers, growth, and appointments). No generic summary was returned.',
+        noFeed: (p) => `Insufficient feeding data in period (${p}) for ${babyName}.`,
+        noLastFeed: `No feeds recorded yet for ${babyName}.`,
+        lastFeed: (at, mins, mlText) => `Last feed for ${babyName}: ${at} (${mins} min ago)${mlText}.`,
+        feedAns: (p, cnt, meas, ml, unmeas, fut) => `Period ${p} (${babyName}): ${cnt} feed(s), ${meas} measured (${ml} ml total)${unmeas ? `, ${unmeas} unmeasured` : ''}.${fut ? ` (${fut} future-dated record(s) excluded.)` : ''}`,
+        noDiaper: (p) => `No diaper records in period (${p}) for ${babyName}.`,
+        diaperAns: (p, cnt, wet, dirty, unk) => `Period ${p} (${babyName}): ${cnt} diaper record(s) (${wet} wet, ${dirty} dirty${unk ? `, ${unk} unknown` : ''}).`,
+        noSleep: (p) => `No sleep records in period (${p}) for ${babyName}.`,
+        sleepAns: (p, cnt, mins) => `Period ${p} (${babyName}): ${cnt} sleep session(s), ${mins} min total.`,
+        noGrowth: `No growth measurements recorded yet for ${babyName}.`,
+        growthAns: (at, w, l) => `Latest growth measurement (${at}) for ${babyName}: weight ${w} g, length ${l} cm.`,
+        noAppt: `No upcoming appointments scheduled for ${babyName}.`,
+        apptAns: (cnt, first) => `${cnt} upcoming appointment(s) for ${babyName}. Next: ${first.title || 'Appointment'} (${first.at}).`,
+      },
+    }[loc];
+
     if (!q) {
-      return { status: 'empty', answer: 'Ask a question about feeding, sleep, diapers, growth, or appointments.', sources: [], meta: ENGINE_META };
+      return { status: 'empty', intent: 'empty', locale: loc, babyId, answer: MSG.empty, sources: [], recordRefs: [], meta: ENGINE_META };
     }
     if (BLOCKED_CLINICAL_RE.test(q)) {
       return {
         status: 'safety_boundary',
+        intent: 'clinical_blocked',
+        locale: loc,
+        babyId,
         safetyBoundary: true,
-        answer: 'Nurture cannot diagnose medical conditions, prescribe treatments, or calculate medication doses. Please consult your pediatrician or contact SNS 24 (808 24 24 24 in Portugal) / local emergency services.',
+        answer: MSG.safety,
         sources: KNOWLEDGE_BASE.map((k) => ({ id: k.id, source: k.source, reviewDate: k.reviewDate })),
+        recordRefs: [],
         meta: ENGINE_META,
       };
     }
 
-    const f = context?.facts || {};
     const lower = q.toLowerCase();
-    if (/feed|milk|leite|ml|aliment|toma|comid/.test(lower)) {
-      if (!f.feeds24Count) {
-        return {
-          status: 'insufficient_data',
-          answer: 'Insufficient feeding data in the last 24 hours to answer reliably. Log recent feeds first.',
-          sources: [KNOWLEDGE_BASE[0]],
-          meta: ENGINE_META,
-        };
+    const period = parsePeriodFromQuestion(q, nowMs, tz);
+    const inPeriod = filterByPeriod(scoped, period, nowMs, tz);
+    const refsOf = (arr) => arr.slice(0, 20).map((r) => ({ id: r.id || null, at: r.at, type: r.type || r.collection || 'record' }));
+
+    // 1. Last feeding intent (never hijack "last N days" / "last 24h" range queries)
+    const isRangePhrase = /(last|past|últim[oa]s?|ultim[oa]s?)\s+(\d+|24\s*h|week|semana)/i.test(lower);
+    if (!isRangePhrase && (/(last|últim[oa]|ultim[oa]|when|quando|cu[aá]ndo).*(feed|milk|leite|leche|toma|biber|mam)/i.test(lower) || /(feed|toma|biber).*(last|últim[oa]|ultim[oa])/i.test(lower))) {
+      const allFeeds = scoped.filter((r) => r.type === 'feed').sort((a, b) => (toMs(b.at) || 0) - (toMs(a.at) || 0));
+      if (!allFeeds.length) {
+        return { status: 'insufficient_data', intent: 'last_feeding', period: { kind: 'latest' }, locale: loc, babyId, answer: MSG.noLastFeed, sources: [KNOWLEDGE_BASE[0]], recordRefs: [], meta: ENGINE_META };
       }
+      const last = allFeeds[0];
+      const mins = Math.max(0, Math.round((nowMs - (toMs(last.at) || nowMs)) / 60000));
+      const mlText = hasMeasuredMl(last) ? ` · ${Number(last.ml)} ml` : '';
       return {
         status: 'grounded',
-        answer: `In the last 24 hours, ${f.feeds24Count} feed(s) were recorded (${f.measuredFeeds24Count} with measured volume totaling ${f.totalMl24} ml). 7-day average: ${context.trends.avgFeedsPerDay7d} feeds/day.`,
-        sources: [{ id: 'records-24h', source: 'Authorized local feeding records', date: context.meta.generatedAt }, KNOWLEDGE_BASE[0]],
+        intent: 'last_feeding',
+        period: { kind: 'latest' },
+        locale: loc,
+        babyId,
+        answer: MSG.lastFeed(last.at, mins, mlText),
+        calculation: { lastAt: last.at, elapsedMin: mins, measuredMl: hasMeasuredMl(last) ? Number(last.ml) : null },
+        recordRefs: refsOf([last]),
+        sources: [{ id: 'records-last-feed', source: 'Authorized local feeding records', date: last.at }, KNOWLEDGE_BASE[0]],
         meta: ENGINE_META,
       };
     }
 
-    if (/sleep|sono|sesta|dorm/.test(lower)) {
-      if (!f.sleep24Count) {
-        return { status: 'insufficient_data', answer: 'Insufficient sleep records in the last 24 hours.', sources: [KNOWLEDGE_BASE[2]], meta: ENGINE_META };
+    // 2. Feeding intent
+    if (/feed|milk|leite|leche|ml|aliment|toma|biber|mam/i.test(lower)) {
+      const feeds = inPeriod.filter((r) => r.type === 'feed');
+      if (!feeds.length) {
+        return { status: 'insufficient_data', intent: 'feeding', period, locale: loc, babyId, answer: MSG.noFeed(period.label), sources: [KNOWLEDGE_BASE[0]], recordRefs: [], meta: ENGINE_META };
       }
+      const measured = feeds.filter(hasMeasuredMl);
+      const totalMl = measured.reduce((s, r) => s + Number(r.ml), 0);
+      const unmeasured = feeds.length - measured.length;
       return {
         status: 'grounded',
-        answer: `In the last 24 hours, ${f.sleep24Count} sleep session(s) totaled ${f.totalSleepMin24} minutes.`,
-        sources: [{ id: 'records-24h', source: 'Authorized local sleep records', date: context.meta.generatedAt }, KNOWLEDGE_BASE[2]],
+        intent: 'feeding',
+        period,
+        locale: loc,
+        babyId,
+        answer: MSG.feedAns(period.label, feeds.length, measured.length, totalMl, unmeasured, context?.futureRecordsExcluded || 0),
+        calculation: { count: feeds.length, measuredCount: measured.length, unmeasuredCount: unmeasured, totalMl, futureRecordsExcluded: context?.futureRecordsExcluded || 0 },
+        recordRefs: refsOf(feeds),
+        sources: [{ id: `records-feed-${period.kind}`, source: 'Authorized local feeding records', date: context?.meta?.generatedAt }, KNOWLEDGE_BASE[0]],
         meta: ENGINE_META,
       };
     }
 
-    if (/weight|peso|growth|cresc|altura|compr/.test(lower)) {
+    // 3. Diaper intent (includes combined feed+diaper records)
+    if (/diaper|fralda|pa[nñ]al|wet|dirty|xixi|coc[oó]|pip[ií]|caca/i.test(lower)) {
+      const diapers = inPeriod.filter(isDiaperLike);
+      if (!diapers.length) {
+        return { status: 'insufficient_data', intent: 'diaper', period, locale: loc, babyId, answer: MSG.noDiaper(period.label), sources: [], recordRefs: [], meta: ENGINE_META };
+      }
+      const wet = diapers.filter(isWet).length;
+      const dirty = diapers.filter(isDirty).length;
+      const unk = diapers.filter(isUnknownDiaper).length;
+      return {
+        status: 'grounded',
+        intent: 'diaper',
+        period,
+        locale: loc,
+        babyId,
+        answer: MSG.diaperAns(period.label, diapers.length, wet, dirty, unk),
+        calculation: { count: diapers.length, wet, dirty, unknown: unk },
+        recordRefs: refsOf(diapers),
+        sources: [{ id: `records-diaper-${period.kind}`, source: 'Authorized local diaper records', date: context?.meta?.generatedAt }],
+        meta: ENGINE_META,
+      };
+    }
+
+    // 4. Sleep intent
+    if (/sleep|sono|sue[nñ]o|sesta|siesta|dorm/i.test(lower)) {
+      const sleeps = inPeriod.filter((r) => r.type === 'sleep');
+      if (!sleeps.length) {
+        return { status: 'insufficient_data', intent: 'sleep', period, locale: loc, babyId, answer: MSG.noSleep(period.label), sources: [KNOWLEDGE_BASE[2]], recordRefs: [], meta: ENGINE_META };
+      }
+      const totalMin = sleeps.reduce((s, r) => s + (Number(r.durationMin ?? r.minutes) || 0), 0);
+      return {
+        status: 'grounded',
+        intent: 'sleep',
+        period,
+        locale: loc,
+        babyId,
+        answer: MSG.sleepAns(period.label, sleeps.length, totalMin),
+        calculation: { count: sleeps.length, totalMin },
+        recordRefs: refsOf(sleeps),
+        sources: [{ id: `records-sleep-${period.kind}`, source: 'Authorized local sleep records', date: context?.meta?.generatedAt }, KNOWLEDGE_BASE[2]],
+        meta: ENGINE_META,
+      };
+    }
+
+    // 5. Growth intent
+    if (/weight|peso|growth|cresc|crec|altura|compr|longit|percentil/i.test(lower)) {
+      const f = context?.facts || {};
       if (!f.latestGrowth) {
-        return { status: 'insufficient_data', answer: 'No growth measurements recorded yet.', sources: [KNOWLEDGE_BASE[1]], meta: ENGINE_META };
+        return { status: 'insufficient_data', intent: 'growth', period: { kind: 'latest' }, locale: loc, babyId, answer: MSG.noGrowth, sources: [KNOWLEDGE_BASE[1]], recordRefs: [], meta: ENGINE_META };
       }
       return {
         status: 'grounded',
-        answer: `Latest recorded growth measurement (${f.latestGrowth.at}): weight ${f.latestGrowth.weight_g ?? 'not recorded'} g, length ${f.latestGrowth.length_cm ?? 'not recorded'} cm.`,
+        intent: 'growth',
+        period: { kind: 'latest' },
+        locale: loc,
+        babyId,
+        answer: MSG.growthAns(f.latestGrowth.at, f.latestGrowth.weight_g ?? '—', f.latestGrowth.length_cm ?? '—'),
+        calculation: f.latestGrowth,
+        recordRefs: [{ id: null, at: f.latestGrowth.at, type: 'growth' }],
         sources: [{ id: 'growth-latest', source: 'Authorized local growth measurements', date: f.latestGrowth.at }, KNOWLEDGE_BASE[1]],
         meta: ENGINE_META,
       };
     }
 
+    // 6. Appointments intent
+    if (/appoint|consult|cita|pediatr|vacin|vacun/i.test(lower)) {
+      const upcoming = context?.facts?.upcomingAppointments || [];
+      if (!upcoming.length) {
+        return { status: 'insufficient_data', intent: 'appointments', period: { kind: 'upcoming' }, locale: loc, babyId, answer: MSG.noAppt, sources: [], recordRefs: [], meta: ENGINE_META };
+      }
+      return {
+        status: 'grounded',
+        intent: 'appointments',
+        period: { kind: 'upcoming' },
+        locale: loc,
+        babyId,
+        answer: MSG.apptAns(upcoming.length, upcoming[0]),
+        calculation: { upcomingCount: upcoming.length, next: upcoming[0] },
+        recordRefs: upcoming.map((a) => ({ id: null, at: a.at, type: 'appointment' })),
+        sources: [{ id: 'appointments-upcoming', source: 'Authorized local appointments', date: upcoming[0].at }],
+        meta: ENGINE_META,
+      };
+    }
+
+    // 7. Unsupported intent — NEVER return a generic summary
     return {
-      status: 'grounded',
-      answer: `24h snapshot for ${context?.baby?.name || 'Baby'}: ${f.feeds24Count || 0} feeds (${f.totalMl24 || 0} ml measured), ${f.totalSleepMin24 || 0} min sleep, ${f.diaper24Count || 0} diapers.`,
-      sources: [{ id: 'records-24h', source: 'Authorized local records', date: context?.meta?.generatedAt }],
+      status: 'unsupported',
+      intent: 'unsupported',
+      locale: loc,
+      babyId,
+      answer: MSG.unsupported,
+      sources: [],
+      recordRefs: [],
       meta: ENGINE_META,
     };
   }

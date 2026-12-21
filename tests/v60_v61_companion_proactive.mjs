@@ -119,6 +119,97 @@ try {
     assert.equal(Proactive.isWithinQuietHours(winterUtc, 22, 7, 'Europe/Lisbon'), false);
   });
 
+  test('P1 Structured intent & date-range query engine: today vs 24h, yesterday, specific date, last feed, 7d/3d, combined feed+diaper, missing vs zero, future-dated, multi-baby isolation, unsupported, and PT/EN/ES safety', () => {
+    const now = new Date('2026-12-20T14:00:00Z');
+    const babyA = { id: 'b-a', name: 'Baby A', birth: '2026-09-01' };
+    const babyB = { id: 'b-b', name: 'Baby B', birth: '2026-09-01' };
+    const recs = [
+      // Yesterday (still within rolling 24h!)
+      { id: 'f1', babyId: 'b-a', type: 'feed', at: '2026-12-19T22:00:00Z', ml: 120, pee: 'yes' },
+      // Today, unmeasured breastfeed + diaper
+      { id: 'f2', babyId: 'b-a', type: 'feed', at: '2026-12-20T12:30:00Z', ml: null, diaper: 'dirty' },
+      // 3 days ago
+      { id: 'f3', babyId: 'b-a', type: 'feed', at: '2026-12-17T10:00:00Z', ml: 100 },
+      // Future-dated record (must be excluded)
+      { id: 'f-fut', babyId: 'b-a', type: 'feed', at: '2026-12-25T10:00:00Z', ml: 999 },
+      // Another baby's record (must be isolated)
+      { id: 'f-other', babyId: 'b-b', type: 'feed', at: '2026-12-20T13:00:00Z', ml: 200 },
+    ];
+    const ctxA = AI.buildBabyContext({ baby: babyA, records: recs, now, timezone: 'UTC' });
+
+    // Today vs rolling 24h
+    const ansToday = AI.answerQuestion({ question: 'How much milk today?', context: ctxA, locale: 'en', now });
+    assert.equal(ansToday.status, 'grounded');
+    assert.equal(ansToday.period.kind, 'today');
+    assert.equal(ansToday.calculation.count, 1);
+    assert.equal(ansToday.calculation.measuredCount, 0);
+    assert.equal(ansToday.calculation.unmeasuredCount, 1);
+    assert.equal(ansToday.calculation.futureRecordsExcluded, 1);
+
+    const ans24h = AI.answerQuestion({ question: 'How much milk in the last 24h?', context: ctxA, locale: 'en', now });
+    assert.equal(ans24h.period.kind, 'rolling24h');
+    assert.equal(ans24h.calculation.count, 2);
+    assert.equal(ans24h.calculation.totalMl, 120);
+
+    // Yesterday & specific date
+    const ansYest = AI.answerQuestion({ question: 'Feeds yesterday?', context: ctxA, locale: 'en', now });
+    assert.equal(ansYest.period.kind, 'yesterday');
+    assert.equal(ansYest.calculation.totalMl, 120);
+
+    const ansDate = AI.answerQuestion({ question: 'Feeds on 2026-12-17?', context: ctxA, locale: 'en', now });
+    assert.equal(ansDate.period.kind, 'specific_date');
+    assert.equal(ansDate.calculation.totalMl, 100);
+
+    // Last feeding time
+    const ansLast = AI.answerQuestion({ question: 'When was the last feed?', context: ctxA, locale: 'en', now });
+    assert.equal(ansLast.intent, 'last_feeding');
+    assert.equal(ansLast.calculation.elapsedMin, 90);
+    assert.equal(ansLast.recordRefs[0].id, 'f2');
+
+    // Custom 3-day period & 7-day period
+    const ans3d = AI.answerQuestion({ question: 'Feeds in the last 3 days?', context: ctxA, locale: 'en', now });
+    assert.equal(ans3d.period.kind, 'custom_days');
+    assert.equal(ans3d.period.days, 3);
+    assert.equal(ans3d.calculation.count, 2);
+
+    const ans7d = AI.answerQuestion({ question: 'Feeds in the last 7 days?', context: ctxA, locale: 'en', now });
+    assert.equal(ans7d.period.kind, '7day');
+    assert.equal(ans7d.calculation.count, 3);
+
+    // Combined feeding + diaper records counted in diaper queries
+    const ansDiaper = AI.answerQuestion({ question: 'How many diapers in 24h?', context: ctxA, locale: 'en', now });
+    assert.equal(ansDiaper.intent, 'diaper');
+    assert.equal(ansDiaper.calculation.count, 2);
+    assert.equal(ansDiaper.calculation.wet, 1);
+    assert.equal(ansDiaper.calculation.dirty, 1);
+
+    // Unsupported question must return status 'unsupported', NEVER a generic summary
+    const ansUnsup = AI.answerQuestion({ question: 'What is the weather in Lisbon?', context: ctxA, locale: 'en', now });
+    assert.equal(ansUnsup.status, 'unsupported');
+    assert.equal(ansUnsup.intent, 'unsupported');
+
+    // PT-PT, EN, ES-ES localized answers & clinical safety boundaries
+    const safetyPt = AI.answerQuestion({ question: 'Qual a dose de paracetamol?', context: ctxA, locale: 'pt-PT', now });
+    assert.equal(safetyPt.status, 'safety_boundary');
+    assert.match(safetyPt.answer, /SNS 24/);
+
+    const safetyEn = AI.answerQuestion({ question: 'Can you diagnose this rash?', context: ctxA, locale: 'en', now });
+    assert.equal(safetyEn.status, 'safety_boundary');
+    assert.match(safetyEn.answer, /cannot diagnose/i);
+
+    const safetyEs = AI.answerQuestion({ question: 'Qué dosis de ibuprofeno dar?', context: ctxA, locale: 'es-ES', now });
+    assert.equal(safetyEs.status, 'safety_boundary');
+    assert.match(safetyEs.answer, /no diagnostica/i);
+
+    const feedPt = AI.answerQuestion({ question: 'Quanto leite bebeu hoje?', context: ctxA, locale: 'pt-PT', now });
+    assert.equal(feedPt.locale, 'pt-PT');
+    assert.match(feedPt.answer, /Período/);
+
+    const feedEs = AI.answerQuestion({ question: 'Cuánta leche tomó hoy?', context: ctxA, locale: 'es-ES', now });
+    assert.equal(feedEs.locale, 'es-ES');
+    assert.match(feedEs.answer, /Período/);
+  });
+
   console.log(`\nALL V6.0/V6.1 COMPANION & PROACTIVE TESTS PASSED (${passed}/${passed}) [OFFLINE VERIFIED]`);
 } finally {
   globalThis.fetch = origFetch;

@@ -54,7 +54,7 @@ export function CompanionHub({
     e.preventDefault();
     const q = question.trim();
     if (!q) return;
-    const res = AICompanion.answerQuestion({ question: q, context });
+    const res = AICompanion.answerQuestion({ question: q, context, locale });
     setChatLog((prev) => [{ q, a: res.answer, status: res.status, sources: res.sources || [] }, ...prev]);
     setQuestion('');
   }
