@@ -157,9 +157,9 @@ try {
 
   await evalJs(`(() => {
     const sec = document.querySelector('section[aria-label="Nurture Local Companion"]');
-    const sumBtn = Array.from(sec.querySelectorAll('button')).find(b => b.textContent.trim() === 'pediatricAppointment');
+    const sumBtn = Array.from(sec.querySelectorAll('button')).find(b => /^(Pediatric visit|Consulta pediatria|Cita pediatría)$/i.test(b.textContent.trim()));
     if (sumBtn) sumBtn.click();
-    const inp = sec.querySelector('input[aria-label="Ask local companion"]');
+    const inp = sec.querySelector('input[type="text"]');
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     setter.call(inp, 'How much milk in the last 24h?');
     inp.dispatchEvent(new Event('input', { bubbles: true }));
@@ -174,8 +174,8 @@ try {
   await new Promise((r) => setTimeout(r, 500));
 
   const companionText = await evalJs(`document.querySelector('section[aria-label="Nurture Local Companion"]').textContent`);
-  assert.ok(companionText.includes('Pediatric appointment brief'), 'Summary button must update headline');
-  assert.ok(companionText.includes('Sources:'), 'Grounded Q&A must render Sources');
+  assert.ok(/Pediatric appointment brief|Resumo para consulta|Resumen para cita/i.test(companionText), 'Summary button must update headline');
+  assert.ok(/Sources:|Fontes:|Fuentes:/i.test(companionText), 'Grounded Q&A must render Sources');
   console.log('PASS CompanionHub browser click-through: summaries, grounded Q&A, quiet hours, snooze & ack verified');
 
   // 4. Offline recording & reconnect check via CDP Network emulation
