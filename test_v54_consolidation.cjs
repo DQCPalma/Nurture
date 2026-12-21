@@ -265,7 +265,9 @@ async function run() {
     assert.equal(mobilePkg.version, manifest.version, `native/mobile/package.json (${mobilePkg.version}) must match release-manifest.json (${manifest.version})`);
     assert.ok(mobilePkg.scripts['android:sync:universal'].includes('patch-android.mjs'), 'android:sync:universal must run patch-android.mjs');
     const [ma, mi, pa] = mobilePkg.version.split('-')[0].split('.').map((n) => parseInt(n, 10));
-    const expectedCode = ma * 10000 + mi * 100 + pa;
+    const rcMatch = /-rc\.(\d+)$/.exec(manifest.version);
+    const rcOffset = rcMatch ? Math.max(0, parseInt(rcMatch[1], 10) - 1) : 0;
+    const expectedCode = ma * 10000 + mi * 100 + pa + rcOffset;
     assert.ok(Number.isInteger(expectedCode) && expectedCode > 40312, `Computed Android versionCode (${expectedCode}) must be > 40312`);
     assert.ok(patchScript.includes('applicationIdSuffix ".rc"'), 'patch-android.mjs must configure debug applicationIdSuffix ".rc"');
     const gradlePath = './native/mobile/android/app/build.gradle';

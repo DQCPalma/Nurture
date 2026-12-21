@@ -558,7 +558,9 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
               className="btn"
               onClick={() => {
                 try { localStorage.setItem('nurture-notif-prefs', JSON.stringify(notifPrefs)); } catch {}
-                onToast(t('parity_reminder_saved'));
+                const msg = t('parity_reminder_saved');
+                setToolMsg(msg);
+                onToast(msg);
               }}
             >
               {t('pt_save_prefs')}
@@ -577,18 +579,25 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                 title: t('parity_test_push_title'),
                 body: t('parity_test_push_body'),
               });
-              if (res.deliveryMode === 'scheduled-native') {
-                onToast(t('parity_test_push_native'));
-              } else if (res.deliveryMode === 'immediate-browser-preview') {
-                onToast(t('parity_test_push_immediate'));
-              } else {
-                onToast(t('parity_test_push_denied'));
-              }
+              const msg = res.deliveryMode === 'scheduled-native'
+                ? t('parity_test_push_native')
+                : res.deliveryMode === 'immediate-browser-preview'
+                  ? t('parity_test_push_immediate')
+                  : t('parity_test_push_denied');
+              setToolMsg(msg);
+              onToast(msg);
             }}
           >
             {t('parity_test_push_button')}
           </button>
         </div>
+        <p className="muted" style={{ margin: '0 0 4px', fontSize: 12 }}>
+          {locale === 'en'
+            ? 'Saves local reminder preferences and tests an immediate device notification when permitted; automatic background OS scheduling is not yet enabled.'
+            : locale === 'es-ES'
+              ? 'Guarda las preferencias locales y prueba una notificación inmediata cuando esté permitida; la programación automática en segundo plano aún no está activa.'
+              : 'Guarda preferências locais e testa uma notificação imediata quando permitida; o agendamento automático em segundo plano ainda não está ativo.'}
+        </p>
         <p className="muted" style={{ margin: 0 }}>
           {t('parity_independent_alarm')}
         </p>

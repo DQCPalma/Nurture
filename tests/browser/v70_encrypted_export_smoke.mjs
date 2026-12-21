@@ -114,6 +114,18 @@ try {
   const sampleSleep = (decryptedExport.entries || []).find((e) => e.type === 'sleep' && Number(e.dur ?? e.min ?? e.minutes) > 0);
   const sampleDiaper = (decryptedExport.entries || []).find((e) => e.type === 'diaper' || e.pee || e.poop || e.diaper);
   assert.ok(sampleFeed && sampleSleep && sampleDiaper, 'Exported backup must contain feed, sleep, and diaper records with key fields');
+  // Item 1 & 2: caregiver preserved across record types, and sleep records must NOT have invented pee/poo='no'
+  assert.ok(sampleFeed.caregiver || sampleFeed.source, 'Exported feed must preserve caregiver/source');
+  assert.equal(sampleSleep.pee, undefined, `Sleep record must not invent pee='no', got ${sampleSleep.pee}`);
+  assert.equal(sampleSleep.poo, undefined, `Sleep record must not invent poo='no', got ${sampleSleep.poo}`);
+  // Verify already-exported files (only source, no caregiver) restore caregiver via shipped RecordMapping
+  const RecordMapping = require('../../src/v44/sync/recordMapping.js');
+  const legacyMapped = RecordMapping.mapRecord('care_records', {
+    recordId: 'legacy-src-1',
+    revision: 1,
+    payload: { baby_id: 'b1', record_type: 'feed', recorded_at: '2026-12-21T08:00:00Z', payload: { ml: 120, source: 'Este dispositivo' } },
+  }, new Set());
+  assert.equal(legacyMapped.caregiver, 'Este dispositivo', 'Already-exported records with only source must restore caregiver');
 
   // Re-upload the exported .fcbackup into #imp-json with WRONG password first -> must fail cleanly
   await evalJs(`(() => {
@@ -145,23 +157,30 @@ try {
   assert.equal(wrongPassCheck.hasPrev, false, 'Wrong password must NOT produce a valid import preview');
   assert.ok(wrongPassCheck.errText.length > 0, 'Wrong password must render [data-testid="parity-tool-msg"] error');
 
-  // Switch to a clean synthetic profile (0 existing records) so re-import proves records are genuinely written (Imported > 0)
+  // Switch to a REAL clean synthetic profile by clearing the actual sync engine keys (meta:sync_engine_v45:*)
   await evalJs(`(async () => {
+    for (const k of Object.keys(localStorage)) {
+      if (k.includes('sync_engine_v45') || k.includes('nurture')) localStorage.removeItem(k);
+    }
     const db = await new Promise((resolve, reject) => {
       const req = indexedDB.open('nurture-universal-local', 1);
       req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv'); };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
-    const cleanState = {
-      babies: [{ id: 'clean-synthetic-baby', name: 'Clean Target', birthDate: '2026-10-01', sex: 'M', notes: '', createdAt: '2026-10-01T00:00:00.000Z' }],
-      records: [],
-      activeBabyId: 'clean-synthetic-baby',
-      sleepTimers: {},
+    const emptyEngine = {
+      namespace: 'local',
+      records: {
+        babies: { 'clean-synthetic-baby': { recordId: 'clean-synthetic-baby', revision: 1, deleted: false, payload: { name: 'Clean Target', birth_raw: '2026-10-01', sex: 'M' } } },
+        care_records: {}, growth_measurements: {}, appointments: {}, observations: {},
+      },
+      outbox: [], conflicts: [], lastSyncAt: null,
     };
     await new Promise((resolve, reject) => {
       const tx = db.transaction('kv', 'readwrite');
-      tx.objectStore('kv').put(cleanState, 'app_state_v1');
+      const st = tx.objectStore('kv');
+      st.clear();
+      st.put(emptyEngine, 'meta:sync_engine_v45:local');
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });

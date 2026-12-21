@@ -1,6 +1,13 @@
 # Changelog
 
-## 7.0.0-rc.1 — Commercial Launch Readiness Candidate (not deployed to production)
+## 7.0.0-rc.2 — Backup Round-Trip Caregiver & Diaper Integrity Fix (not deployed to production)
+
+- **Backup restore caregiver preservation (`app-v45/src/lib/parityBridge.ts`, `src/v44/sync/recordMapping.js`):** Preserves `caregiver` and `source` across all 4 record types during export and maps `source` back to `caregiver` on restore (compatible with already-exported backups).
+- **No invented diaper values (`app-v45/src/lib/parityBridge.ts`):** Stops writing `pee: 'no'` / `poo: 'no'` when no diaper was recorded on sleep or feed records.
+- **Reminders UI honesty (`app-v45/src/components/ParityTools.tsx`):** Shows persistent confirmation message on save/test and clarifies that automatic background OS scheduling is not yet enabled.
+- **Synchronized `7.0.0-rc.2` metadata (`versionCode 70001`)** across Web/PWA, Windows RC, Android RC, and `release-manifest.json`.
+
+## 7.0.0-rc.1 — Commercial Launch Readiness Candidate (superseded by 7.0.0-rc.2)
 
 - **V6.0 Local-First AI Baby Companion (`src/v44/companion/aiCompanionEngine.js`):** Context engine separating facts/trends/observations/explanations, grounded local deterministic Q&A with exact dates/sources, versioned WHO/DGS/NHS/CDC knowledge base, 7 structured summaries, strict non-diagnostic/no-dosing safety boundary, zero external AI transmission.
 - **V6.1 Proactive Intelligence (`src/v44/companion/proactiveEngine.js`):** Adaptive feeding window, diaper completeness, appointment reminders, quiet hours, snooze, acknowledgement, deduplication (`isMedicalFact: false`).

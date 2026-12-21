@@ -29,6 +29,7 @@ export function toLegacyState(
 
   for (const r of records) {
     const extra = r.extraPayload && typeof r.extraPayload === 'object' ? r.extraPayload : {};
+    const caregiverVal = r.caregiver || extra.caregiver || extra.source || undefined;
     if (r.collection === 'growth_measurements' || r.type === 'growth') {
       measures.push({
         ...extra,
@@ -39,6 +40,8 @@ export function toLegacyState(
         length: r.length_cm ?? undefined,
         head: r.head_cm ?? undefined,
         note: r.note || '',
+        caregiver: caregiverVal,
+        source: caregiverVal || '',
       });
     } else if (r.collection === 'appointments' || r.type === 'appointment') {
       appointments.push({
@@ -48,6 +51,8 @@ export function toLegacyState(
         at: r.at,
         title: r.title || 'Consulta',
         note: r.note || '',
+        caregiver: caregiverVal,
+        source: caregiverVal || '',
         early: 15,
       });
     } else if (r.collection === 'observations' || r.type === 'observation') {
@@ -57,8 +62,13 @@ export function toLegacyState(
         baby: r.babyId,
         at: r.at,
         note: r.note || '',
+        caregiver: caregiverVal,
+        source: caregiverVal || '',
       });
     } else {
+      const hasDiaper = r.diaper === 'wet' || r.diaper === 'dirty' || r.diaper === 'both' || r.diaper === 'unknown';
+      const peeVal = extra.pee !== undefined ? extra.pee : (!hasDiaper ? undefined : (r.diaper === 'wet' || r.diaper === 'both' ? 'yes' : r.diaper === 'unknown' ? 'unknown' : 'no'));
+      const pooVal = extra.poo !== undefined ? extra.poo : (!hasDiaper ? undefined : (r.diaper === 'dirty' || r.diaper === 'both' ? 'yes' : r.diaper === 'unknown' ? 'unknown' : 'no'));
       entries.push({
         ...extra,
         id: r.id,
@@ -68,12 +78,13 @@ export function toLegacyState(
         method: r.method,
         ml: r.ml ?? undefined,
         minutes: r.minutes ?? undefined,
-        pee: extra.pee ?? (r.diaper === 'wet' || r.diaper === 'both' ? 'yes' : r.diaper === 'unknown' ? 'unknown' : 'no'),
-        poo: extra.poo ?? (r.diaper === 'dirty' || r.diaper === 'both' ? 'yes' : r.diaper === 'unknown' ? 'unknown' : 'no'),
+        pee: peeVal,
+        poo: pooVal,
         temperature: r.temperature ?? undefined,
         title: r.title,
         note: r.note || '',
-        source: r.caregiver || extra.source || '',
+        caregiver: caregiverVal,
+        source: caregiverVal || '',
       });
     }
   }

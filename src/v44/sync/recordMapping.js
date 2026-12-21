@@ -99,7 +99,7 @@
       temperature: nested.temperature ?? null,
       title: p.title ?? nested.title,
       note: p.note ?? nested.note,
-      caregiver: nested.caregiver || p.caregiver || '',
+      caregiver: nested.caregiver || p.caregiver || nested.source || p.source || '',
       revision: r.revision,
       extraPayload: extra,
       length_posture: posture === 'recumbent' || posture === 'standing' ? posture : null,
