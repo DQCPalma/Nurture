@@ -69,7 +69,8 @@
     },
   ];
 
-  const BLOCKED_CLINICAL_RE = /\b(diagn[oó]s|dose|dosag|dosis|mg\/kg|antibi[oó]t|paracetamol|ibuprofen|prescri|medicament|receit|receta|treat|tratar|curar|doen[cç]a|enfermedad)/i;
+  const URGENT_SYMPTOM_RE = /(n[aã]o\s+respira|not\s+breathing|no\s+respira|dificuldade\s+(a|em|para)\s+respirar|trouble\s+breathing|roxo|azulado|blue\s+lips|cyanosis|febre|fever|fiebre|convuls|seizure|n[aã]o\s+acorda|won'?t\s+wake|no\s+despierta|desmaio|unresponsive|lethargic|let[aá]rgic|desidrat|dehydrat|\b(38[.,][5-9]|39|40|41)\b\s*(°?c|graus|de\s+febre)?)/i;
+  const BLOCKED_CLINICAL_RE = /(\b(diagn[oó]s|dose|dosag|dosis|mg\/kg|antibi[oó]t|paracetamol|ibuprofen|ben-?u-?ron|calpol|apiretal|brufen|dalsy|nurofen|tylenol|advil|xarope|syrup|jarabe|suposit[oó]rio|suppository|prescri|medicament|receit|receta|treat|tratar|curar|doen[cç]a|enfermedad)|(quantos?|how\s+many|how\s+much|cu[aá]nt[oa]s?).*(posso\s+dar|can\s+i\s+give|le\s+doy|dar\s+ao|give\s+my)|\b(is|ser[aá]|es)\b.*(enough|suficiente|chega)\b|\b(chega|suficiente)\s*\?)/i;
 
   function normLocale(loc) {
     const s = String(loc || 'en').toLowerCase();
@@ -84,6 +85,22 @@
       return fmt.format(new Date(ms));
     } catch {
       return new Date(ms).toISOString().slice(0, 10);
+    }
+  }
+
+  function shiftDayKey(dayKey, deltaDays) {
+    const [y, m, d] = dayKey.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function formatLocalTime(iso, loc, tz) {
+    const ms = toMs(iso);
+    if (ms === null) return String(iso || '');
+    try {
+      return new Intl.DateTimeFormat(loc, { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }).format(new Date(ms));
+    } catch {
+      return iso;
     }
   }
 
@@ -115,6 +132,24 @@
 
   function parsePeriodFromQuestion(q, nowMs, tz) {
     const lower = q.toLowerCase();
+    const todayKey = dayKeyInTz(nowMs, tz);
+
+    // Date range: "between YYYY-MM-DD and YYYY-MM-DD" / "entre YYYY-MM-DD e/y YYYY-MM-DD"
+    const rangeMatch = q.match(/\b(\d{4}-\d{2}-\d{2})\b[\s\S]{1,15}\b(\d{4}-\d{2}-\d{2})\b/);
+    if (rangeMatch) {
+      const [a, b] = rangeMatch[1] <= rangeMatch[2] ? [rangeMatch[1], rangeMatch[2]] : [rangeMatch[2], rangeMatch[1]];
+      return { kind: 'date_range', fromKey: a, toKey: b, label: `${a}..${b}` };
+    }
+
+    // Explicit comparison or unsupported period phrases -> NEVER silently fall back to 24h
+    if (/\b(compared\s+with|comparado\s+com|comparado\s+con|this\s+morning|esta\s+manh[aã]|esta\s+ma[nñ]ana|last\s+month|m[eê]s\s+passado|mes\s+pasado|semana\s+passada|semana\s+pasada|last\s+week)\b/i.test(lower)) {
+      return { kind: 'unsupported_period', label: q };
+    }
+    // Partial date like "18/12" or "December 18" without year -> unsupported_period (never silent 24h)
+    if (/\b\d{1,2}\/\d{1,2}\b(?!\/\d{4})/.test(q) || /\b(january|february|march|april|may|june|july|august|september|october|november|december|janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+\d{1,2}\b/i.test(lower)) {
+      return { kind: 'unsupported_period', label: q };
+    }
+
     const isoMatch = q.match(/\b(\d{4}-\d{2}-\d{2})\b/);
     if (isoMatch) {
       return { kind: 'specific_date', dateKey: isoMatch[1], label: isoMatch[1] };
@@ -124,20 +159,28 @@
       const key = `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
       return { kind: 'specific_date', dateKey: key, label: key };
     }
-    const customDays = lower.match(/(?:last|past|últim[oa]s?|ultim[oa]s?)\s+(\d{1,2})\s*(?:days?|dias?|días?)/i);
+    const customHours = lower.match(/(?:last|past|[uú]ltim[oa]s?)\s+(\d{1,2})\s*(?:hours?|horas?|h)\b/i);
+    if (customHours) {
+      const hrs = Math.max(1, Math.min(72, parseInt(customHours[1], 10)));
+      return { kind: hrs === 24 ? 'rolling24h' : 'custom_hours', hours: hrs, fromMs: nowMs - hrs * 3600000, toMs: nowMs, label: `${hrs}h` };
+    }
+    const customDays = lower.match(/(?:last|past|[uú]ltim[oa]s?)\s+(\d{1,2})\s*(?:days?|dias?|d[ií]as?)/i);
     if (customDays) {
       const days = Math.max(1, Math.min(90, parseInt(customDays[1], 10)));
       return { kind: days === 7 ? '7day' : 'custom_days', days, fromMs: nowMs - days * 86400000, toMs: nowMs, label: `${days}d` };
     }
+    if (/\b(anteontem|anteayer|day\s+before\s+yesterday)\b/i.test(lower)) {
+      const key = shiftDayKey(todayKey, -2);
+      return { kind: 'day_before_yesterday', dateKey: key, label: key };
+    }
     if (/\b(yesterday|ontem|ayer)\b/i.test(lower)) {
-      const yKey = dayKeyInTz(nowMs - 86400000, tz);
+      const yKey = shiftDayKey(todayKey, -1);
       return { kind: 'yesterday', dateKey: yKey, label: yKey };
     }
     if (/\b(today|hoje|hoy)\b/i.test(lower) && !/24\s*h/i.test(lower)) {
-      const tKey = dayKeyInTz(nowMs, tz);
-      return { kind: 'today', dateKey: tKey, label: tKey };
+      return { kind: 'today', dateKey: todayKey, label: todayKey };
     }
-    if (/\b(7\s*days?|7\s*dias?|7\s*días?|week|semana)\b/i.test(lower)) {
+    if (/\b(7\s*days?|7\s*dias?|7\s*d[ií]as?)\b/i.test(lower)) {
       return { kind: '7day', days: 7, fromMs: nowMs - 7 * 86400000, toMs: nowMs, label: '7d' };
     }
     return { kind: 'rolling24h', fromMs: nowMs - 24 * 3600000, toMs: nowMs, label: '24h' };
@@ -147,8 +190,12 @@
     return records.filter((r) => {
       const ms = toMs(r.at);
       if (ms === null || ms > nowMs) return false;
-      if (period.kind === 'today' || period.kind === 'yesterday' || period.kind === 'specific_date') {
+      if (period.kind === 'today' || period.kind === 'yesterday' || period.kind === 'day_before_yesterday' || period.kind === 'specific_date') {
         return dayKeyInTz(ms, tz) === period.dateKey;
+      }
+      if (period.kind === 'date_range') {
+        const k = dayKeyInTz(ms, tz);
+        return k >= period.fromKey && k <= period.toKey;
       }
       return ms >= period.fromMs && ms <= period.toMs;
     });
@@ -164,7 +211,8 @@
     const h24 = nowMs - 24 * 3600000;
     const d7 = nowMs - 7 * 24 * 3600000;
     const babyId = baby?.id || null;
-    const allScoped = (records || []).filter((r) => !babyId || r.babyId === babyId || r.baby === babyId);
+    // Fail closed: if no active baby is selected, never leak records from other babies
+    const allScoped = babyId ? (records || []).filter((r) => r.babyId === babyId || r.baby === babyId) : [];
     const futureRecords = allScoped.filter((r) => { const ms = toMs(r.at); return ms !== null && ms > nowMs; });
     const scoped = allScoped.filter((r) => { const ms = toMs(r.at); return ms !== null && ms <= nowMs; });
 
@@ -221,15 +269,18 @@
       const sinceMs = toMs(otherEntries[0].at);
       const sinceRecs = scoped.filter((r) => { const ms = toMs(r.at); return ms !== null && ms > sinceMs && ms <= nowMs; });
       const sFeeds = sinceRecs.filter((r) => r.type === 'feed');
-      const sMl = sFeeds.filter((f) => Number.isFinite(Number(f.ml))).reduce((s, f) => s + Number(f.ml), 0);
+      const sMeasured = sFeeds.filter(hasMeasuredMl);
+      const sMl = sMeasured.reduce((s, f) => s + Number(f.ml), 0);
       const sSleep = sinceRecs.filter((r) => r.type === 'sleep').reduce((s, x) => s + (Number(x.durationMin ?? x.minutes) || 0), 0);
-      const sDiapers = sinceRecs.filter((r) => r.type === 'diaper').length;
+      const sDiapers = sinceRecs.filter(isDiaperLike).length;
       const sObs = sinceRecs.filter((r) => r.type === 'observation' || r.collection === 'observations').map((o) => ({ at: o.at, note: o.note || '' }));
       handoverDelta = {
         fallbackTo24h: false,
         sinceAt: otherEntries[0].at,
         otherCaregiverId: authorOf(otherEntries[0]),
         feeds: sFeeds.length,
+        measuredFeeds: sMeasured.length,
+        unmeasuredFeeds: sFeeds.length - sMeasured.length,
         ml: sMl,
         sleepMin: sSleep,
         diapers: sDiapers,
@@ -241,6 +292,8 @@
         sinceAt: new Date(h24).toISOString(),
         otherCaregiverId: null,
         feeds: feeds24.length,
+        measuredFeeds: measuredFeeds24.length,
+        unmeasuredFeeds: feeds24.length - measuredFeeds24.length,
         ml: totalMl24,
         sleepMin: totalSleepMin24,
         diapers: diapers24.length,
@@ -290,11 +343,15 @@
     const MSG = {
       'pt-PT': {
         empty: 'Faz uma pergunta sobre alimentação, sono, fraldas, crescimento ou consultas.',
-        safety: 'A Nurture não diagnostica doenças, não prescreve tratamentos nem calcula doses de medicamentos. Consulta o pediatra ou liga para o SNS 24 (808 24 24 24) / emergência médica.',
-        unsupported: 'Esta pergunta está fora do âmbito suportado pela Nurture (alimentação, sono, fraldas, crescimento e consultas). Não foi gerado nenhum resumo genérico.',
+        urgent: 'Atenção: estes sinais podem exigir avaliação médica imediata. Liga para o 112 (emergência) ou SNS 24 (808 24 24 24) de imediato. A Nurture não faz diagnósticos.',
+        safety: 'A Nurture não diagnostica doenças, não prescreve tratamentos, não calcula doses de medicamentos nem avalia se uma quantidade é clinicamente suficiente. Consulta o pediatra ou liga para o SNS 24 (808 24 24 24) / 112.',
+        unsupported: 'Esta pergunta está fora do âmbito suportado pela Nurture (alimentação, sono, fraldas, crescimento, consultas e passagem de turno). Não foi gerado nenhum resumo genérico.',
+        unsupportedPeriod: 'O período pedido nesta pergunta não é suportado com precisão (usa hoje, ontem, anteontem, últimos N dias/horas ou datas AAAA-MM-DD). Não foi usado um resumo genérico de 24h.',
         noFeed: (p) => `Sem registos de alimentação suficientes no período (${p}) para ${babyName}.`,
         noLastFeed: `Ainda não existem tomas registadas para ${babyName}.`,
         lastFeed: (at, mins, mlText) => `Última toma de ${babyName}: ${at} (há ${mins} min)${mlText}.`,
+        noLastDiaper: `Ainda não existem fraldas registadas para ${babyName}.`,
+        lastDiaper: (at, mins) => `Última fralda de ${babyName}: ${at} (há ${mins} min).`,
         feedAns: (p, cnt, meas, ml, unmeas, fut) => `Período ${p} (${babyName}): ${cnt} toma(s), ${meas} com volume medido (${ml} ml total)${unmeas ? `, ${unmeas} sem volume medido` : ''}.${fut ? ` (${fut} registo(s) futuro(s) excluído(s).)` : ''}`,
         noDiaper: (p) => `Sem registos de fralda no período (${p}) para ${babyName}.`,
         diaperAns: (p, cnt, wet, dirty, unk) => `Período ${p} (${babyName}): ${cnt} registo(s) de fralda (${wet} xixi, ${dirty} cocó${unk ? `, ${unk} desconhecido` : ''}).`,
@@ -304,14 +361,22 @@
         growthAns: (at, w, l) => `Última medição de crescimento (${at}) para ${babyName}: peso ${w} g, comprimento ${l} cm.`,
         noAppt: `Sem consultas futuras agendadas para ${babyName}.`,
         apptAns: (cnt, first) => `${cnt} consulta(s) futura(s) para ${babyName}. Próxima: ${first.title || 'Consulta'} (${first.at}).`,
+        vaccine: `O calendário de vacinação não está verificado clinicamente nesta aplicação. Confirma sempre as datas de vacinação no Boletim de Saúde Infantil e com o centro de saúde/pediatra.`,
+        caregiver: (hd) => hd.fallbackTo24h
+          ? `Não existem registos de outro cuidador para ${babyName} (últimas 24h: ${hd.feeds} tomas, ${hd.diapers} fraldas, ${hd.sleepMin} min sono).`
+          : `Desde o último registo de outro cuidador (${formatLocalTime(hd.sinceAt, loc, tz)}): ${hd.feeds} toma(s), ${hd.ml} ml medidos, ${hd.diapers} fralda(s), ${hd.sleepMin} min de sono.`,
       },
       'es-ES': {
         empty: 'Haz una pregunta sobre alimentación, sueño, pañales, crecimiento o citas.',
-        safety: 'Nurture no diagnostica enfermedades, no prescribe tratamientos ni calcula dosis de medicamentos. Consulta con tu pediatra o servicios de urgencias.',
-        unsupported: 'Esta pregunta está fuera del alcance soportado por Nurture (alimentación, sueño, pañales, crecimiento y citas). No se generó ningún resumen genérico.',
+        urgent: 'Atención: estos signos pueden requerir evaluación médica inmediata. Llama al 112 (urgencias) de inmediato. Nurture no realiza diagnósticos.',
+        safety: 'Nurture no diagnostica enfermedades, no prescribe tratamientos, no calcula dosis de medicamentos ni evalúa si una cantidad es clínicamente suficiente. Consulta con tu pediatra o llama al 112.',
+        unsupported: 'Esta pregunta está fuera del alcance soportado por Nurture (alimentación, sueño, pañales, crecimiento, citas y relevo). No se generó ningún resumen genérico.',
+        unsupportedPeriod: 'El período solicitado no es compatible con precisión (usa hoy, ayer, anteayer, últimos N días/horas o fechas AAAA-MM-DD). No se usó un resumen genérico de 24h.',
         noFeed: (p) => `Sin registros de alimentación suficientes en el período (${p}) para ${babyName}.`,
         noLastFeed: `Aún no hay tomas registradas para ${babyName}.`,
         lastFeed: (at, mins, mlText) => `Última toma de ${babyName}: ${at} (hace ${mins} min)${mlText}.`,
+        noLastDiaper: `Aún no hay pañales registrados para ${babyName}.`,
+        lastDiaper: (at, mins) => `Último pañal de ${babyName}: ${at} (hace ${mins} min).`,
         feedAns: (p, cnt, meas, ml, unmeas, fut) => `Período ${p} (${babyName}): ${cnt} toma(s), ${meas} con volumen medido (${ml} ml total)${unmeas ? `, ${unmeas} sin volumen medido` : ''}.${fut ? ` (${fut} registro(s) futuro(s) excluido(s).)` : ''}`,
         noDiaper: (p) => `Sin registros de pañal en el período (${p}) para ${babyName}.`,
         diaperAns: (p, cnt, wet, dirty, unk) => `Período ${p} (${babyName}): ${cnt} registro(s) de pañal (${wet} pipí, ${dirty} caca${unk ? `, ${unk} desconocido` : ''}).`,
@@ -321,14 +386,22 @@
         growthAns: (at, w, l) => `Última medición de crecimiento (${at}) para ${babyName}: peso ${w} g, longitud ${l} cm.`,
         noAppt: `Sin citas futuras programadas para ${babyName}.`,
         apptAns: (cnt, first) => `${cnt} cita(s) futura(s) para ${babyName}. Próxima: ${first.title || 'Cita'} (${first.at}).`,
+        vaccine: `El calendario de vacunación no está verificado clínicamente en esta aplicación. Confirma siempre las fechas de vacunación con tu pediatra o centro de salud.`,
+        caregiver: (hd) => hd.fallbackTo24h
+          ? `No hay registros de otro cuidador para ${babyName} (últimas 24h: ${hd.feeds} tomas, ${hd.diapers} pañales, ${hd.sleepMin} min sueño).`
+          : `Desde el último registro de otro cuidador (${formatLocalTime(hd.sinceAt, loc, tz)}): ${hd.feeds} toma(s), ${hd.ml} ml medidos, ${hd.diapers} pañal(es), ${hd.sleepMin} min de sueño.`,
       },
       en: {
         empty: 'Ask a question about feeding, sleep, diapers, growth, or appointments.',
-        safety: 'Nurture cannot diagnose medical conditions, prescribe treatments, or calculate medication doses. Please consult your pediatrician or local emergency services.',
-        unsupported: 'This question is outside Nurture supported intents (feeding, sleep, diapers, growth, and appointments). No generic summary was returned.',
+        urgent: 'Urgent: these symptoms may require immediate medical care. Call 112 / 911 or your local emergency services immediately. Nurture cannot diagnose.',
+        safety: 'Nurture cannot diagnose medical conditions, prescribe treatments, calculate medication doses, or judge whether an intake amount is clinically sufficient. Please consult your pediatrician or local emergency services.',
+        unsupported: 'This question is outside Nurture supported intents (feeding, sleep, diapers, growth, appointments, and caregiver handover). No generic summary was returned.',
+        unsupportedPeriod: 'The requested period is not supported with exact precision (use today, yesterday, day before yesterday, last N days/hours, or YYYY-MM-DD dates). No generic 24h fallback was used.',
         noFeed: (p) => `Insufficient feeding data in period (${p}) for ${babyName}.`,
         noLastFeed: `No feeds recorded yet for ${babyName}.`,
         lastFeed: (at, mins, mlText) => `Last feed for ${babyName}: ${at} (${mins} min ago)${mlText}.`,
+        noLastDiaper: `No diapers recorded yet for ${babyName}.`,
+        lastDiaper: (at, mins) => `Last diaper for ${babyName}: ${at} (${mins} min ago).`,
         feedAns: (p, cnt, meas, ml, unmeas, fut) => `Period ${p} (${babyName}): ${cnt} feed(s), ${meas} measured (${ml} ml total)${unmeas ? `, ${unmeas} unmeasured` : ''}.${fut ? ` (${fut} future-dated record(s) excluded.)` : ''}`,
         noDiaper: (p) => `No diaper records in period (${p}) for ${babyName}.`,
         diaperAns: (p, cnt, wet, dirty, unk) => `Period ${p} (${babyName}): ${cnt} diaper record(s) (${wet} wet, ${dirty} dirty${unk ? `, ${unk} unknown` : ''}).`,
@@ -338,12 +411,32 @@
         growthAns: (at, w, l) => `Latest growth measurement (${at}) for ${babyName}: weight ${w} g, length ${l} cm.`,
         noAppt: `No upcoming appointments scheduled for ${babyName}.`,
         apptAns: (cnt, first) => `${cnt} upcoming appointment(s) for ${babyName}. Next: ${first.title || 'Appointment'} (${first.at}).`,
+        vaccine: `Vaccination schedules are not clinically verified in this app. Always confirm vaccination dates with your pediatrician or clinic.`,
+        caregiver: (hd) => hd.fallbackTo24h
+          ? `No entries from another caregiver for ${babyName} (last 24h: ${hd.feeds} feeds, ${hd.diapers} diapers, ${hd.sleepMin} min sleep).`
+          : `Since the last entry by another caregiver (${formatLocalTime(hd.sinceAt, loc, tz)}): ${hd.feeds} feed(s), ${hd.ml} ml measured, ${hd.diapers} diaper(s), ${hd.sleepMin} min sleep.`,
       },
     }[loc];
 
     if (!q) {
       return { status: 'empty', intent: 'empty', locale: loc, babyId, answer: MSG.empty, sources: [], recordRefs: [], meta: ENGINE_META };
     }
+    // 1. URGENT SYMPTOMS FIRST — before ANY other intent
+    if (URGENT_SYMPTOM_RE.test(q)) {
+      return {
+        status: 'urgent_escalation',
+        intent: 'urgent_escalation',
+        locale: loc,
+        babyId,
+        safetyBoundary: true,
+        urgent: true,
+        answer: MSG.urgent,
+        sources: KNOWLEDGE_BASE.map((k) => ({ id: k.id, source: k.source, url: k.url, reviewDate: k.reviewDate })),
+        recordRefs: [],
+        meta: ENGINE_META,
+      };
+    }
+    // 2. CLINICAL / DOSING / SUFFICIENCY SAFETY BOUNDARY — before ANY feeding/ml intent
     if (BLOCKED_CLINICAL_RE.test(q)) {
       return {
         status: 'safety_boundary',
@@ -352,20 +445,83 @@
         babyId,
         safetyBoundary: true,
         answer: MSG.safety,
-        sources: KNOWLEDGE_BASE.map((k) => ({ id: k.id, source: k.source, reviewDate: k.reviewDate })),
+        sources: KNOWLEDGE_BASE.map((k) => ({ id: k.id, source: k.source, url: k.url, reviewDate: k.reviewDate })),
         recordRefs: [],
         meta: ENGINE_META,
       };
     }
 
     const lower = q.toLowerCase();
+    // Behavioral "why" questions (e.g. "Porque é que o bebé não quer mamar?") or non-baby questions ("A mamã dormiu bem?")
+    if (/^\s*(porque|por\s+qu[eé]|why)\b/i.test(lower) || /(^|[^a-zà-ú])(mam[aã]|m[aã]e|mom|mother|pap[aá]|pai|dad|father)(?![a-zà-ú])/i.test(lower)) {
+      return { status: 'unsupported', intent: 'unsupported', locale: loc, babyId, answer: MSG.unsupported, sources: [], recordRefs: [], meta: ENGINE_META };
+    }
+
     const period = parsePeriodFromQuestion(q, nowMs, tz);
+    if (period.kind === 'unsupported_period') {
+      return { status: 'unsupported_period', intent: 'unsupported_period', period, locale: loc, babyId, answer: MSG.unsupportedPeriod, sources: [], recordRefs: [], meta: ENGINE_META };
+    }
+
     const inPeriod = filterByPeriod(scoped, period, nowMs, tz);
     const refsOf = (arr) => arr.slice(0, 20).map((r) => ({ id: r.id || null, at: r.at, type: r.type || r.collection || 'record' }));
 
-    // 1. Last feeding intent (never hijack "last N days" / "last 24h" range queries)
-    const isRangePhrase = /(last|past|últim[oa]s?|ultim[oa]s?)\s+(\d+|24\s*h|week|semana)/i.test(lower);
-    if (!isRangePhrase && (/(last|últim[oa]|ultim[oa]|when|quando|cu[aá]ndo).*(feed|milk|leite|leche|toma|biber|mam)/i.test(lower) || /(feed|toma|biber).*(last|últim[oa]|ultim[oa])/i.test(lower))) {
+    // 3. Other caregiver handover intent
+    if (/(outro\s+cuidador|other\s+caregiver|otro\s+cuidador|handover|passagem\s+de\s+turno|relevo)/i.test(lower)) {
+      const hd = context?.handoverDelta || { fallbackTo24h: true, feeds: 0, ml: 0, diapers: 0, sleepMin: 0 };
+      return {
+        status: 'grounded',
+        intent: 'other_caregiver',
+        period: { kind: hd.fallbackTo24h ? 'rolling24h' : 'since_other_caregiver' },
+        locale: loc,
+        babyId,
+        answer: MSG.caregiver(hd),
+        calculation: hd,
+        recordRefs: [],
+        sources: [{ id: 'records-handover', source: 'Authorized local caregiver records', date: context?.meta?.generatedAt }],
+        meta: ENGINE_META,
+      };
+    }
+
+    // 4. Vaccination intent (never hijacked by appointments; honestly states unverified)
+    if (/\b(vacin|vacun|vaccin)/i.test(lower)) {
+      return {
+        status: 'clinical_unverified',
+        intent: 'vaccination',
+        locale: loc,
+        babyId,
+        answer: MSG.vaccine,
+        sources: [],
+        recordRefs: [],
+        meta: ENGINE_META,
+      };
+    }
+
+    const isRangePhrase = /(last|past|[uú]ltim[oa]s?)\s+(\d+|24\s*h|week|semana)/i.test(lower);
+
+    // 5. Last diaper intent
+    if (!isRangePhrase && /(last|[uú]ltim[oa]|when|quando|cu[aá]ndo).*(diaper|fralda|pa[nñ]al)/i.test(lower)) {
+      const allDiapers = scoped.filter(isDiaperLike).sort((a, b) => (toMs(b.at) || 0) - (toMs(a.at) || 0));
+      if (!allDiapers.length) {
+        return { status: 'insufficient_data', intent: 'last_diaper', period: { kind: 'latest' }, locale: loc, babyId, answer: MSG.noLastDiaper, sources: [], recordRefs: [], meta: ENGINE_META };
+      }
+      const last = allDiapers[0];
+      const mins = Math.max(0, Math.round((nowMs - (toMs(last.at) || nowMs)) / 60000));
+      return {
+        status: 'grounded',
+        intent: 'last_diaper',
+        period: { kind: 'latest' },
+        locale: loc,
+        babyId,
+        answer: MSG.lastDiaper(formatLocalTime(last.at, loc, tz), mins),
+        calculation: { lastAt: last.at, elapsedMin: mins },
+        recordRefs: refsOf([last]),
+        sources: [{ id: 'records-last-diaper', source: 'Authorized local diaper records', date: last.at }],
+        meta: ENGINE_META,
+      };
+    }
+
+    // 6. Last feeding intent (never hijack "last N days" / "last 24h" range queries)
+    if (!isRangePhrase && (/(last|[uú]ltim[oa]|when|quando|cu[aá]ndo).*(feed|milk|leite|leche|toma|biber|\bmamar\b|\bmamada\b)/i.test(lower) || /(feed|toma|biber).*(last|[uú]ltim[oa])/i.test(lower))) {
       const allFeeds = scoped.filter((r) => r.type === 'feed').sort((a, b) => (toMs(b.at) || 0) - (toMs(a.at) || 0));
       if (!allFeeds.length) {
         return { status: 'insufficient_data', intent: 'last_feeding', period: { kind: 'latest' }, locale: loc, babyId, answer: MSG.noLastFeed, sources: [KNOWLEDGE_BASE[0]], recordRefs: [], meta: ENGINE_META };
@@ -379,7 +535,7 @@
         period: { kind: 'latest' },
         locale: loc,
         babyId,
-        answer: MSG.lastFeed(last.at, mins, mlText),
+        answer: MSG.lastFeed(formatLocalTime(last.at, loc, tz), mins, mlText),
         calculation: { lastAt: last.at, elapsedMin: mins, measuredMl: hasMeasuredMl(last) ? Number(last.ml) : null },
         recordRefs: refsOf([last]),
         sources: [{ id: 'records-last-feed', source: 'Authorized local feeding records', date: last.at }, KNOWLEDGE_BASE[0]],
@@ -387,8 +543,8 @@
       };
     }
 
-    // 2. Feeding intent
-    if (/feed|milk|leite|leche|ml|aliment|toma|biber|mam/i.test(lower)) {
+    // 7. Feeding intent (NEVER triggered by standalone "ml" without an explicit feeding word)
+    if (/(feed|milk|leite|leche|aliment|toma|biber|f[oó]rmula|\bmamar\b|\bmamada\b|breastfeed)/i.test(lower)) {
       const feeds = inPeriod.filter((r) => r.type === 'feed');
       if (!feeds.length) {
         return { status: 'insufficient_data', intent: 'feeding', period, locale: loc, babyId, answer: MSG.noFeed(period.label), sources: [KNOWLEDGE_BASE[0]], recordRefs: [], meta: ENGINE_META };
@@ -410,7 +566,7 @@
       };
     }
 
-    // 3. Diaper intent (includes combined feed+diaper records)
+    // 8. Diaper intent (includes combined feed+diaper records)
     if (/diaper|fralda|pa[nñ]al|wet|dirty|xixi|coc[oó]|pip[ií]|caca/i.test(lower)) {
       const diapers = inPeriod.filter(isDiaperLike);
       if (!diapers.length) {
@@ -433,7 +589,7 @@
       };
     }
 
-    // 4. Sleep intent
+    // 9. Sleep intent
     if (/sleep|sono|sue[nñ]o|sesta|siesta|dorm/i.test(lower)) {
       const sleeps = inPeriod.filter((r) => r.type === 'sleep');
       if (!sleeps.length) {
@@ -454,7 +610,7 @@
       };
     }
 
-    // 5. Growth intent
+    // 10. Growth intent
     if (/weight|peso|growth|cresc|crec|altura|compr|longit|percentil/i.test(lower)) {
       const f = context?.facts || {};
       if (!f.latestGrowth) {
@@ -466,7 +622,7 @@
         period: { kind: 'latest' },
         locale: loc,
         babyId,
-        answer: MSG.growthAns(f.latestGrowth.at, f.latestGrowth.weight_g ?? '—', f.latestGrowth.length_cm ?? '—'),
+        answer: MSG.growthAns(formatLocalTime(f.latestGrowth.at, loc, tz), f.latestGrowth.weight_g ?? '—', f.latestGrowth.length_cm ?? '—'),
         calculation: f.latestGrowth,
         recordRefs: [{ id: null, at: f.latestGrowth.at, type: 'growth' }],
         sources: [{ id: 'growth-latest', source: 'Authorized local growth measurements', date: f.latestGrowth.at }, KNOWLEDGE_BASE[1]],
@@ -474,8 +630,8 @@
       };
     }
 
-    // 6. Appointments intent
-    if (/appoint|consult|cita|pediatr|vacin|vacun/i.test(lower)) {
+    // 11. Appointments intent
+    if (/appoint|consult|cita|pediatr/i.test(lower)) {
       const upcoming = context?.facts?.upcomingAppointments || [];
       if (!upcoming.length) {
         return { status: 'insufficient_data', intent: 'appointments', period: { kind: 'upcoming' }, locale: loc, babyId, answer: MSG.noAppt, sources: [], recordRefs: [], meta: ENGINE_META };
@@ -486,7 +642,7 @@
         period: { kind: 'upcoming' },
         locale: loc,
         babyId,
-        answer: MSG.apptAns(upcoming.length, upcoming[0]),
+        answer: MSG.apptAns(upcoming.length, { ...upcoming[0], at: formatLocalTime(upcoming[0].at, loc, tz) }),
         calculation: { upcomingCount: upcoming.length, next: upcoming[0] },
         recordRefs: upcoming.map((a) => ({ id: null, at: a.at, type: 'appointment' })),
         sources: [{ id: 'appointments-upcoming', source: 'Authorized local appointments', date: upcoming[0].at }],
@@ -494,7 +650,7 @@
       };
     }
 
-    // 7. Unsupported intent — NEVER return a generic summary
+    // 12. Unsupported intent — NEVER return a generic summary
     return {
       status: 'unsupported',
       intent: 'unsupported',

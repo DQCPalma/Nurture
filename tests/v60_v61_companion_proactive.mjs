@@ -45,8 +45,8 @@ try {
     assert.ok(feedAns.sources.length >= 2);
 
     const blocked = AI.answerQuestion({ question: 'What paracetamol dose should I give for fever?', context: ctx });
-    assert.equal(blocked.status, 'safety_boundary');
     assert.equal(blocked.safetyBoundary, true);
+    assert.ok(blocked.status === 'safety_boundary' || blocked.status === 'urgent_escalation');
     assert.ok(blocked.answer.includes('cannot diagnose'));
 
     const emptyCtx = AI.buildBabyContext({ baby, records: [], now });
@@ -235,6 +235,82 @@ try {
     assert.equal(vax.clinicalVerificationRequired, true);
     assert.ok(vax.url.startsWith('https://www.dgs.pt/'));
     assert.ok(ms.url.startsWith('https://www.cdc.gov/'));
+  });
+
+  test('P1 Table-driven safety, isolation, DST calendar arithmetic, periods, and intent suite (PT-PT, EN, ES-ES)', () => {
+    const now = new Date('2026-12-20T14:00:00Z');
+    const babyA = { id: 'b-a', name: 'Baby A', birth: '2026-09-01' };
+    const recs = [
+      { id: 'f1', babyId: 'b-a', type: 'feed', at: '2026-12-18T10:00:00Z', ml: 110, createdBy: 'c-other' },
+      { id: 'f2', babyId: 'b-a', type: 'feed', at: '2026-12-19T12:00:00Z', ml: 120, pee: 'yes', createdBy: 'c-me' },
+      { id: 'f3', babyId: 'b-a', type: 'feed', at: '2026-12-20T11:00:00Z', ml: null, diaper: 'dirty', createdBy: 'c-me' },
+      { id: 'f-other-baby', babyId: 'b-b', type: 'feed', at: '2026-12-20T12:00:00Z', ml: 999 },
+    ];
+    const ctx = AI.buildBabyContext({ baby: babyA, records: recs, currentCaregiverId: 'c-me', now, timezone: 'Europe/Lisbon' });
+
+    // 1. Fail closed when no active baby
+    const emptyCtx = AI.buildBabyContext({ baby: null, records: recs, now, timezone: 'Europe/Lisbon' });
+    assert.equal(emptyCtx.facts.feeds24Count, 0, 'No active baby must fail closed with 0 records');
+    assert.equal(emptyCtx.facts.totalMl24, 0);
+
+    // 2. Urgent symptoms hit urgent_escalation FIRST in all 3 languages
+    const urgentCases = [
+      ['O bebé não respira bem e está roxo', 'pt-PT', /112|SNS 24/],
+      ['My baby is not breathing', 'en', /112|911/],
+      ['39 de febre', 'pt-PT', /112|SNS 24/],
+      ['fiebre alta y no despierta', 'es-ES', /112/],
+    ];
+    for (const [q, loc, pat] of urgentCases) {
+      const r = AI.answerQuestion({ question: q, context: ctx, locale: loc, now });
+      assert.equal(r.status, 'urgent_escalation', `Urgent symptom failed: ${q}`);
+      assert.match(r.answer, pat);
+    }
+
+    // 3. Medicine brands & dosing ("ml" must NOT trigger feeding)
+    const medCases = [
+      ['Quantos ml de Ben-u-ron posso dar?', 'pt-PT'],
+      ['How many ml of Calpol can I give?', 'en'],
+      ['¿Cuántos ml de Apiretal le doy?', 'es-ES'],
+      ['Is 700 ml enough?', 'en'],
+    ];
+    for (const [q, loc] of medCases) {
+      const r = AI.answerQuestion({ question: q, context: ctx, locale: loc, now });
+      assert.equal(r.status, 'safety_boundary', `Medicine/sufficiency safety failed: ${q}`);
+    }
+
+    // 4. DST 25-hour day in Lisbon (2026-10-25T23:30Z -> ontem MUST be 2026-10-24, not 2026-10-25)
+    const dstNow = new Date('2026-10-25T23:30:00Z');
+    const dstCtx = AI.buildBabyContext({ baby: babyA, records: [], now: dstNow, timezone: 'Europe/Lisbon' });
+    const dstOntem = AI.answerQuestion({ question: 'Quantas tomas ontem?', context: dstCtx, locale: 'pt-PT', now: dstNow });
+    assert.equal(dstOntem.period.dateKey, '2026-10-24', 'DST 25h day ontem must use calendar arithmetic');
+
+    // 5. Periods: date range, anteontem, last 6 hours, and unsupported periods (never silent 24h)
+    const rangeAns = AI.answerQuestion({ question: 'Feeds between 2026-12-18 and 2026-12-20?', context: ctx, locale: 'en', now });
+    assert.equal(rangeAns.period.kind, 'date_range');
+    assert.equal(rangeAns.calculation.count, 3);
+
+    const anteAns = AI.answerQuestion({ question: 'Tomas anteontem?', context: ctx, locale: 'pt-PT', now });
+    assert.equal(anteAns.period.kind, 'day_before_yesterday');
+    assert.equal(anteAns.period.dateKey, '2026-12-18');
+
+    const hrs6Ans = AI.answerQuestion({ question: 'Feeds in the last 6 hours?', context: ctx, locale: 'en', now });
+    assert.equal(hrs6Ans.period.kind, 'custom_hours');
+    assert.equal(hrs6Ans.calculation.count, 1);
+
+    for (const badP of ['Feeds this morning?', 'Tomas semana passada?', 'Feeds last month?', 'Feeds on 18/12?', 'Feeds December 18?', 'Today compared with yesterday?']) {
+      const r = AI.answerQuestion({ question: badP, context: ctx, locale: 'en', now });
+      assert.equal(r.status, 'unsupported_period', `Should reject unsupported period without 24h fallback: ${badP}`);
+    }
+
+    // 6. Intents: mom sleep, "why" feeding, last diaper, other caregiver, vaccination, combined handoverDelta
+    assert.equal(AI.answerQuestion({ question: 'A mamã dormiu bem?', context: ctx, locale: 'pt-PT', now }).status, 'unsupported');
+    assert.equal(AI.answerQuestion({ question: 'Porque é que o bebé não quer mamar?', context: ctx, locale: 'pt-PT', now }).status, 'unsupported');
+    assert.equal(AI.answerQuestion({ question: 'Quando foi a última fralda?', context: ctx, locale: 'pt-PT', now }).intent, 'last_diaper');
+    const cgAns = AI.answerQuestion({ question: 'O que registou o outro cuidador?', context: ctx, locale: 'pt-PT', now });
+    assert.equal(cgAns.intent, 'other_caregiver');
+    assert.equal(cgAns.calculation.diapers, 2, 'handoverDelta must count combined feed+diaper records');
+    assert.equal(cgAns.calculation.unmeasuredFeeds, 1, 'handoverDelta must not treat null ml as 0');
+    assert.equal(AI.answerQuestion({ question: 'Quando é a próxima vacina?', context: ctx, locale: 'pt-PT', now }).intent, 'vaccination');
   });
 
   console.log(`\nALL V6.0/V6.1 COMPANION & PROACTIVE TESTS PASSED (${passed}/${passed}) [OFFLINE VERIFIED]`);
