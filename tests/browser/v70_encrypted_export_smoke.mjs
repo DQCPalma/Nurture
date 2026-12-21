@@ -128,20 +128,55 @@ try {
   assert.equal(wrongPassCheck.hasPrev, false, 'Wrong password must NOT produce a valid import preview');
   assert.ok(wrongPassCheck.errText.length > 0, 'Wrong password must render [data-testid="parity-tool-msg"] error');
 
-  // Now enter CORRECT password and preview -> must decrypt & list exported.fcbackup with >0 records
+  // Switch to a clean synthetic profile (0 existing records) so re-import proves records are genuinely written (Imported > 0)
+  await evalJs(`(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('nurture-universal-local', 1);
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv'); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const cleanState = {
+      babies: [{ id: 'clean-synthetic-baby', name: 'Clean Target', birthDate: '2026-10-01', sex: 'M', notes: '', createdAt: '2026-10-01T00:00:00.000Z' }],
+      records: [],
+      activeBabyId: 'clean-synthetic-baby',
+      sleepTimers: {},
+    };
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(cleanState, 'app_state_v1');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  })()`);
+  await cdp('Page.reload', { ignoreCache: true });
+  await sleep(1400);
+  await evalJs(`(() => { const b = Array.from(document.querySelectorAll('button')).find((x) => /^(fechar|close|cerrar)$/i.test((x.textContent || '').trim())); if (b) b.click(); })()`);
+  await sleep(400);
+  await evalJs(`(() => { const b = Array.from(document.querySelectorAll('nav button, .bottom-nav button, button')).find((x) => /^(mais|more|más)$/i.test((x.textContent || '').trim())); if (b) b.click(); })()`);
+  await sleep(600);
+
+  // Re-upload exported.fcbackup into the clean profile with CORRECT password -> must decrypt & import >0 records
   await evalJs(`(() => {
+    const input = document.querySelector('#imp-json');
+    const dt = new DataTransfer();
+    dt.items.add(new File([${JSON.stringify(exportedText)}], 'exported.fcbackup', { type: 'application/json' }));
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
     const pass = document.querySelector('#imp-pass');
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     setter.call(pass, 'SyntheticPass99!');
     pass.dispatchEvent(new Event('input', { bubbles: true }));
     pass.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await sleep(300);
+  await sleep(700);
   await evalJs(`(() => {
-    const btn = Array.from(document.querySelectorAll('button')).find((b) => /pré-visualizar|preview|previsualizar/i.test(b.textContent || '') && !b.disabled);
+    const card = document.querySelector('#imp-json')?.closest('section');
+    const btn = card ? Array.from(card.querySelectorAll('button')).find((b) => /pré-visualizar|preview|previsualizar/i.test(b.textContent || '') && !b.disabled) : null;
     if (btn) btn.click();
   })()`);
-  await sleep(900);
+  await sleep(1600);
   const goodPreview = await evalJs(`(() => {
     const ul = document.querySelector('[data-testid="per-file-summary"]');
     return ul ? ul.textContent : '';
@@ -180,8 +215,9 @@ try {
     return card ? card.innerText : '';
   })()`);
   assert.ok(/Errors 0\s*·\s*OK|Erros 0\s*·\s*OK/i.test(importResult), 'Authorized encrypted re-import must complete with Errors 0 · OK; got: ' + importResult.slice(-250));
+  assert.ok(/(?:Imported|Importados)\s+[1-9]\d*/i.test(importResult), 'Clean-profile re-import must write >0 records (not only skip duplicates); got: ' + importResult.slice(-250));
 
-  console.log('PASS: v70_encrypted_export_smoke (UI AES-256-GCM export -> wrong password visible error -> correct password decrypted, authorized & imported with Errors 0 · OK)');
+  console.log('PASS: v70_encrypted_export_smoke (UI AES-256-GCM export -> wrong password visible error -> clean synthetic profile re-import with Imported > 0 and Errors 0 · OK)');
 } finally {
   ws.close();
   chrome.kill();

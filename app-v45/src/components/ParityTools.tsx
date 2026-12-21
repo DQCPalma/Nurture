@@ -162,7 +162,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
         t('parity_preview_counts', { babies: prev.counts.babies, records: prev.counts.totalRecords, issues: prev.blockingIssues.length + uIssues })
       );
     } catch (err) {
-      setToolMsg(err instanceof Error ? err.message : t('parity_import_error'));
+      setToolMsg((err instanceof Error && err.message.trim()) ? err.message : t('parity_import_error'));
     }
   }
 
