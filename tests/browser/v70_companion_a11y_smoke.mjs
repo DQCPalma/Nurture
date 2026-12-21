@@ -106,8 +106,9 @@ try {
     await new Promise((r) => setTimeout(r, 600));
     for (const theme of ['light', 'dark']) {
       await evalJs(`document.documentElement.dataset.theme = '${theme}';`);
-      const axeRes = await evalJs(`axe.run().then(r => ({ violations: r.violations.length, ids: r.violations.map(v => v.id), passes: r.passes.length }))`);
-      console.log(`AXE [${screenName}/${theme}]: violations=${axeRes.violations} passes=${axeRes.passes} ids=[${axeRes.ids.join(',')}]`);
+      const axeRes = await evalJs(`axe.run().then(r => ({ violations: r.violations.length, details: r.violations.map(v => ({ id: v.id, nodes: v.nodes.slice(0,2).map(n => ({ t: n.target, h: n.html.slice(0, 100) })) })), passes: r.passes.length }))`);
+      console.log(`AXE [${screenName}/${theme}]: violations=${axeRes.violations} passes=${axeRes.passes}`, axeRes.violations ? JSON.stringify(axeRes.details) : 'OK');
+      assert.equal(axeRes.violations, 0, `axe-core violations on ${screenName}/${theme}: ${JSON.stringify(axeRes.details)}`);
     }
   }
   await evalJs(`document.documentElement.dataset.theme = 'light';`);
@@ -122,6 +123,8 @@ try {
   assert.ok(/expecting/i.test(moreText), 'Expecting onboarding present');
   assert.ok(/import|backup/i.test(moreText), 'Import onboarding path present');
   assert.ok(/demo|local/i.test(moreText), 'Local-first/demo path present');
+  assert.ok(/add baby|adicionar beb|babies|beb[eé]s/i.test(moreText), 'New/multiple baby onboarding path present');
+  assert.ok(/family|fam[ií]lia|invite|convite/i.test(moreText), 'Join-family onboarding path present');
   const hasExpecting = await evalJs(`!!document.querySelector('section[aria-label="Expecting Parent Onboarding"]')`);
   assert.equal(hasExpecting, true, 'Expecting Parent Onboarding card must render on More tab');
   await evalJs(`(() => {

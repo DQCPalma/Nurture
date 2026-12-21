@@ -1198,3 +1198,13 @@ a:focus-visible, summary:focus-visible, .chip:focus-visible, .tab-btn:focus-visi
 :root { --muted: #3f5247; --text-muted: #3f5247; }
 [data-theme="dark"] { --muted: #b8c9d9; --text-muted: #b8c9d9; }
 .muted, .tiny.muted { color: var(--muted) !important; }
+
+/* V7.0 WCAG AA zero-violation contrast fixes */
+.demo-strip { background: #1f3d2b !important; color: #ffffff !important; }
+.demo-strip span { color: #ffffff !important; }
+.baby-pill.active, .chip.active { background: #1f4d36 !important; color: #ffffff !important; border-color: #1f4d36 !important; }
+.ni-badge-reference { background: #e8f1ec !important; color: #1b3d2b !important; }
+[data-theme="dark"] .ni-badge-reference { background: #1c3829 !important; color: #d6f0e1 !important; }
+.ni-safety-notice { color: #1f3d2b !important; }
+[data-theme="dark"] .ni-safety-notice { color: #d6f0e1 !important; }
+.btn.primary { background: #1f4d36 !important; color: #ffffff !important; border-color: #1f4d36 !important; }

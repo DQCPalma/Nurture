@@ -385,7 +385,7 @@ export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({
                 type="button"
                 className={`ni-bar-col ${isSel ? 'selected' : ''} status-${d.status}`}
                 onClick={() => setSelectedDayKey(d.dayKey)}
-                aria-label={ariaDesc}
+                title={ariaDesc}
                 aria-pressed={isSel}
               >
                 {periodDays <= 14 && (
@@ -623,7 +623,7 @@ export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({
             <span className="muted" style={{ fontSize: 12 }}>{periodTimeline.length}</span>
           </div>
           {periodTimeline.length > 0 ? (
-            <ul className="timeline ni-timeline-scroll">
+            <ul className="timeline ni-timeline-scroll" tabIndex={0}>
               {periodTimeline.map((item: any) => (
                 <li key={item.id} className="timeline-item">
                   <span className="timeline-title">
