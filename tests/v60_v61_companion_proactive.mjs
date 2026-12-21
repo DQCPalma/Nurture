@@ -340,6 +340,24 @@ try {
     const esAnte = AI.answerQuestion({ question: '¿Cuánto bebió anteayer?', context: ctx, locale: 'es-ES', now });
     assert.equal(esAnte.status, 'grounded');
     assert.equal(esAnte.period.dateKey, '2026-12-18');
+
+    // 8. Whole-sentence allow-list grammar: sentences containing data words (leite, toma, dormiu, feed, milk) + unknown/distress words MUST NOT return totals and MUST carry 112
+    const strictGrammarRejections = [
+      ['O leite saiu pelo nariz e está a sufocar', 'pt-PT'],
+      ['Engoliu uma pilha depois da toma', 'pt-PT'],
+      ['Dormiu 5 horas e não consigo acordá-lo', 'pt-PT'],
+      ['He swallowed a battery after his feed', 'en'],
+      ['Milk came up green', 'en'],
+      ['No wet nappies since yesterday', 'en'],
+      ['O bebé caiu da cama enquanto dormia', 'pt-PT'],
+      ['Quanto bebeu na segunda-feira?', 'pt-PT'],
+    ];
+    for (const [q, loc] of strictGrammarRejections) {
+      const r = AI.answerQuestion({ question: q, context: ctx, locale: loc, now });
+      assert.notEqual(r.status, 'grounded', `Must NOT return data totals for "${q}"`);
+      assert.notEqual(r.status, 'insufficient_data', `Must NOT treat "${q}" as a data query`);
+      assert.match(r.answer, /112/, `Must include emergency line for "${q}"`);
+    }
   });
 
   console.log(`\nALL V6.0/V6.1 COMPANION & PROACTIVE TESTS PASSED (${passed}/${passed}) [OFFLINE VERIFIED]`);

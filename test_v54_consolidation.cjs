@@ -282,16 +282,22 @@ async function run() {
     }
   });
 
-  await test('Windows RC identity is strictly isolated from production Nurture (appId, productName, userData, shortcut)', () => {
+  await test('Windows RC identity is strictly isolated from production Nurture (appId, productName, userData, shortcut, updater cache)', () => {
     const winPkg = JSON.parse(fs.readFileSync('./native/windows/package.json', 'utf8'));
+    const prodCfg = JSON.parse(fs.readFileSync('./native/windows/electron-builder.prod.json', 'utf8'));
     const winMain = fs.readFileSync('./native/windows/main.cjs', 'utf8');
+    assert.equal(prodCfg.appId, 'pt.francisco.babycare', 'Production config must preserve pt.francisco.babycare');
+    assert.equal(prodCfg.productName, 'Nurture', 'Production config must preserve Nurture');
     if (/-rc/i.test(winPkg.version)) {
-      assert.notEqual(winPkg.build.appId, 'pt.francisco.babycare', 'Windows RC appId must not match production pt.francisco.babycare');
+      assert.equal(winPkg.name, 'nurture-babycare-rc', 'Windows RC package name must isolate updaterCacheDirName from nurture-babycare-updater');
+      assert.notEqual(winPkg.build.appId, prodCfg.appId, 'Windows RC appId must not match production');
       assert.equal(winPkg.build.appId, 'pt.francisco.babycare.rc');
-      assert.notEqual(winPkg.build.productName, 'Nurture', 'Windows RC productName must not match production Nurture');
+      assert.notEqual(winPkg.build.productName, prodCfg.productName, 'Windows RC productName must not match production');
       assert.equal(winPkg.build.productName, 'Nurture RC');
       assert.equal(winPkg.build.nsis.shortcutName, 'Nurture RC');
+      assert.deepEqual(winPkg.build.publish, [], 'Windows RC must not publish/point to production GitHub releases');
       assert.ok(winMain.includes("app.setPath('userData',path.join(app.getPath('appData'),'Nurture RC'))"), 'Windows RC main.cjs must isolate userData to Nurture RC');
+      assert.ok(winMain.includes("if(IS_RC)return {current:app.getVersion()"), 'Windows RC main.cjs must disable auto-update checks');
     }
   });
 

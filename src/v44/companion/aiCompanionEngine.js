@@ -94,6 +94,54 @@
     return dt.toISOString().slice(0, 10);
   }
 
+  function stripDiacritics(s) {
+    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
+
+  // Strict whole-sentence allow-list for free-text data queries (fail-closed by construction).
+  // Any word outside this vocabulary (e.g. battery, pilha, nariz, sufocar, caiu, cama, green, segunda-feira)
+  // prevents a data intent from firing and falls back to unsupported + emergency line.
+  const DATA_GRAMMAR_WORDS = new Set([
+    // EN question / filler / measures / periods
+    'how', 'much', 'many', 'when', 'what', 'was', 'were', 'did', 'has', 'have', 'is', 'are', 'the', 'a', 'an',
+    'in', 'on', 'for', 'of', 'to', 'at', 'by', 'from', 'between', 'and', 'last', 'past', 'next', 'upcoming', 'total', 'average',
+    'feed', 'feeds', 'feeding', 'feedings', 'milk', 'ml', 'formula', 'breastfeed', 'diaper', 'diapers', 'wet', 'dirty',
+    'sleep', 'slept', 'nap', 'naps', 'weight', 'length', 'height', 'growth', 'appointment', 'appointments', 'visit', 'visits',
+    'caregiver', 'other', 'handover', 'log', 'logged', 'record', 'records', 'recorded', 'baby', 'my',
+    'today', 'yesterday', 'day', 'before', 'days', 'hour', 'hours', 'h', '24h', '7d', '3d', 'week',
+    // PT-PT question / filler / measures / periods
+    'quanto', 'quanta', 'quantos', 'quantas', 'quando', 'qual', 'quais', 'que', 'foi', 'foram', 'fez', 'tem', 'teve', 'ha',
+    'o', 'a', 'os', 'as', 'um', 'uma', 'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas', 'com', 'entre', 'e', 'para', 'por',
+    'toma', 'tomas', 'leite', 'bebeu', 'mamar', 'mamada', 'biberon', 'biberao', 'alimentacao', 'fralda', 'fraldas', 'xixi', 'coco',
+    'sono', 'dormiu', 'sesta', 'sestas', 'peso', 'comprimento', 'altura', 'crescimento', 'consulta', 'consultas',
+    'cuidador', 'outro', 'outra', 'registou', 'registos', 'registo', 'passagem', 'turno', 'bebe', 'meu', 'minha',
+    'hoje', 'ontem', 'anteontem', 'dia', 'dias', 'hora', 'horas', 'ultimo', 'ultima', 'ultimos', 'ultimas', 'proximo', 'proxima', 'semana',
+    // ES-ES question / filler / measures / periods
+    'cuanto', 'cuanta', 'cuantos', 'cuantas', 'cuando', 'cual', 'cuales', 'fue', 'fueron', 'hizo', 'tiene', 'tuvo',
+    'el', 'la', 'los', 'las', 'un', 'una', 'del', 'al', 'en', 'con', 'y', 'para',
+    'leche', 'bebio', 'tomo', 'biberon', 'alimentacion', 'panal', 'panales', 'pipi', 'caca',
+    'sueno', 'durmio', 'siesta', 'siestas', 'longitud', 'crecimiento', 'cita', 'citas',
+    'otro', 'otra', 'registro', 'registros', 'relevo', 'mi',
+    'hoy', 'ayer', 'anteayer', 'proximo', 'proxima',
+  ]);
+
+  function isStrictDataQuestion(q, babyName) {
+    const cleaned = stripDiacritics(q)
+      .replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ')
+      .replace(/\b\d{2}\/\d{2}\/\d{4}\b/g, ' ')
+      .replace(/\b\d{1,2}\s*(h|d|hours?|horas?|days?|dias?)\b/g, ' $1 ')
+      .replace(/[?¿!¡.,;:()"'’]/g, ' ');
+    const tokens = cleaned.split(/\s+/).filter(Boolean);
+    if (!tokens.length) return false;
+    const babyTokens = new Set(stripDiacritics(babyName || '').split(/\s+/).filter(Boolean));
+    for (const tok of tokens) {
+      if (DATA_GRAMMAR_WORDS.has(tok) || babyTokens.has(tok)) continue;
+      if (/^\d+$/.test(tok)) continue;
+      return false;
+    }
+    return true;
+  }
+
   function formatLocalTime(iso, loc, tz) {
     const ms = toMs(iso);
     if (ms === null) return String(iso || '');
@@ -502,6 +550,23 @@
       };
     }
 
+    // Strict whole-sentence allow-list gate: if ANY unknown word remains (e.g. battery, pilha, nariz, sufocar, caiu, cama, segunda-feira),
+    // NEVER answer with data totals — fail closed to unsupported + emergency line!
+    if (!isStrictDataQuestion(q, babyName)) {
+      return {
+        status: 'unsupported',
+        intent: 'unsupported',
+        locale: loc,
+        babyId,
+        answer: MSG.unsupported,
+        sources: [],
+        recordRefs: [],
+        meta: ENGINE_META,
+      };
+    }
+
+    const withEmergency = (text) => `${text} ${EMERGENCY_LINE}`;
+
     const isRangePhrase = /(last|past|[uú]ltim[oa]s?)\s+(\d+|24\s*h|week|semana)/i.test(lower);
 
     // 5. Last diaper intent
@@ -564,7 +629,7 @@
         period,
         locale: loc,
         babyId,
-        answer: MSG.feedAns(period.label, feeds.length, measured.length, totalMl, unmeasured, context?.futureRecordsExcluded || 0),
+        answer: withEmergency(MSG.feedAns(period.label, feeds.length, measured.length, totalMl, unmeasured, context?.futureRecordsExcluded || 0)),
         calculation: { count: feeds.length, measuredCount: measured.length, unmeasuredCount: unmeasured, totalMl, futureRecordsExcluded: context?.futureRecordsExcluded || 0 },
         recordRefs: refsOf(feeds),
         sources: [{ id: `records-feed-${period.kind}`, source: 'Authorized local feeding records', date: context?.meta?.generatedAt }, KNOWLEDGE_BASE[0]],
@@ -587,7 +652,7 @@
         period,
         locale: loc,
         babyId,
-        answer: MSG.diaperAns(period.label, diapers.length, wet, dirty, unk),
+        answer: withEmergency(MSG.diaperAns(period.label, diapers.length, wet, dirty, unk)),
         calculation: { count: diapers.length, wet, dirty, unknown: unk },
         recordRefs: refsOf(diapers),
         sources: [{ id: `records-diaper-${period.kind}`, source: 'Authorized local diaper records', date: context?.meta?.generatedAt }],
@@ -608,7 +673,7 @@
         period,
         locale: loc,
         babyId,
-        answer: MSG.sleepAns(period.label, sleeps.length, totalMin),
+        answer: withEmergency(MSG.sleepAns(period.label, sleeps.length, totalMin)),
         calculation: { count: sleeps.length, totalMin },
         recordRefs: refsOf(sleeps),
         sources: [{ id: `records-sleep-${period.kind}`, source: 'Authorized local sleep records', date: context?.meta?.generatedAt }, KNOWLEDGE_BASE[2]],

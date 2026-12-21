@@ -1,0 +1,29 @@
+{
+  "appId": "pt.francisco.babycare",
+  "productName": "Nurture",
+  "files": [
+    "main.cjs",
+    "preload.cjs",
+    "www/**/*",
+    "package.json"
+  ],
+  "win": {
+    "target": "nsis"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Nurture"
+  },
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "DQCPalma",
+      "repo": "Nurture",
+      "releaseType": "release"
+    }
+  ],
+  "artifactName": "Nurture-Setup-${version}.${ext}"
+}
