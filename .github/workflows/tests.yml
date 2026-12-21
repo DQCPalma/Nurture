@@ -45,6 +45,7 @@ jobs:
           node test_v53_family.cjs
           node test_v54_consolidation.cjs
           node tests/v55_universal_migration.mjs
+          node tests/v60_v61_companion_proactive.mjs
 
   v45-postgres-rls:
     runs-on: ubuntu-latest

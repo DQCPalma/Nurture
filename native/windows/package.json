@@ -1,7 +1,7 @@
 {
   "name": "nurture-babycare",
   "productName": "Nurture",
-  "version": "5.5.1-rc.1",
+  "version": "7.0.0-rc.1",
   "private": true,
   "main": "main.cjs",
   "scripts": {

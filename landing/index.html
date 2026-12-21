@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nurture — Calm, Offline-First Baby Care Intelligence</title>
+  <style>
+    :root { --bg:#f7f5f0; --fg:#18241e; --muted:#4b5d53; --card:#ffffff; --accent:#426d56; --border:#dde5df; }
+    [data-theme="dark"] { --bg:#0f1720; --fg:#eef3f7; --muted:#9fb1c1; --card:#172331; --accent:#68b38a; --border:#243548; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--fg); line-height:1.6; }
+    header, main, footer { max-width:960px; margin:0 auto; padding:24px; }
+    nav { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+    .brand { font-weight:800; font-size:1.35rem; letter-spacing:-0.02em; }
+    .brand span { color:var(--accent); }
+    .btn { display:inline-block; padding:12px 20px; border-radius:12px; border:1px solid var(--border); background:var(--card); color:var(--fg); text-decoration:none; font-weight:600; cursor:pointer; }
+    .btn.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+    .hero { padding:48px 0 32px; }
+    h1 { font-size:clamp(2rem, 5vw, 3rem); line-height:1.15; margin:0 0 16px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; margin:24px 0; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; }
+    .card h3 { margin:0 0 8px; font-size:1.05rem; }
+    .muted { color:var(--muted); }
+    footer { font-size:0.85rem; color:var(--muted); border-top:1px solid var(--border); margin-top:32px; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav>
+      <div class="brand">nurture<span>.</span></div>
+      <div style="display:flex;gap:10px;align-items:center">
+        <button class="btn" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'">Light / Dark</button>
+        <a class="btn primary" href="https://preview-v55-synthetic.nurture-beta.pages.dev">Try Synthetic Demo</a>
+      </div>
+    </nav>
+    <section class="hero">
+      <h1>One calm, private workspace for your baby’s daily care.</h1>
+      <p class="muted">Offline-first feeding, sleep, diaper, and WHO 2006 growth tracking with local deterministic intelligence and multi-caregiver sync — across Web, Windows, Android, and iOS PWA.</p>
+    </section>
+  </header>
+  <main>
+    <div class="grid">
+      <div class="card"><h3>Offline-First & Encrypted</h3><p class="muted">Log at 3 AM with zero signal. Export AES-256-GCM password-protected backups anytime.</p></div>
+      <div class="card"><h3>Local-First Companion</h3><p class="muted">Deterministic summaries and Q&A grounded in your own records — zero external AI transmission.</p></div>
+      <div class="card"><h3>Multi-Caregiver Sync</h3><p class="muted">Share timelines, handover notes, and care tasks across parents and caregivers with strict privacy.</p></div>
+      <div class="card"><h3>Clinical Safety Boundaries</h3><p class="muted">WHO, DGS, NHS & CDC references clearly separated from observations. Never diagnoses or prescribes.</p></div>
+    </div>
+  </main>
+  <footer>
+    <p>Nurture V7.0.0-rc.1 (Release Candidate · Synthetic Preview). Not a medical device. No live billing active.</p>
+  </footer>
+</body>
+</html>

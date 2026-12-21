@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.0.0-rc.1 — Commercial Launch Readiness Candidate (not deployed to production)
+
+- **V6.0 Local-First AI Baby Companion (`src/v44/companion/aiCompanionEngine.js`):** Context engine separating facts/trends/observations/explanations, grounded local deterministic Q&A with exact dates/sources, versioned WHO/DGS/NHS/CDC knowledge base, 7 structured summaries, strict non-diagnostic/no-dosing safety boundary, zero external AI transmission.
+- **V6.1 Proactive Intelligence (`src/v44/companion/proactiveEngine.js`):** Adaptive feeding window, diaper completeness, appointment reminders, quiet hours, snooze, acknowledgement, deduplication (`isMedicalFact: false`).
+- **V6.3 / V6.4 Commercial & Legal Readiness:** [LEGAL_GDPR_MDR_CHECKLIST.md](docs/LEGAL_GDPR_MDR_CHECKLIST.md), [ASO_STORE_PACKAGE.md](docs/ASO_STORE_PACKAGE.md), static marketing landing page (`landing/index.html`), and living roadmap/execution/readiness docs.
+- **Synchronized `7.0.0-rc.1` metadata** across Web/PWA, Windows Electron, Android Capacitor, and `release-manifest.json` (`tests/v60_v61_companion_proactive.mjs` 4/4 PASS).
+
 ## 5.5.1-rc.1 — Unified Execution & Final Migration Gate (not deployed to production)
 
 - **Exact V4.3.11 CSV & Reconciliation (`src/v44/migration/universalReconciliation.js`):** Added full support for exact V4.3.11 Detailed, Growth, and Appointments CSV headers, UTF-8 BOM, quoted semicolon fields, Portuguese decimal commas, separate `Data`/`Hora`, `Europe/Lisbon` DST ambiguity flagging, date-only measurements without inventing times, PT record types/methods, `Sim`/`Não`/`Pouco`/`Duvidoso`/`Não registado`, stool color/consistency/temperature/provenance, malformed row capture, explicit source-to-target baby identity mapping (never matching by name alone), full-field duplicate vs conflict detection, daily-summary rejection, and PDF-assisted review (`tests/v55_universal_migration.mjs` 5/5 PASS).
