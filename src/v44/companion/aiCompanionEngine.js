@@ -206,17 +206,78 @@
   function generateSummary(kind, context) {
     const f = context?.facts || {};
     const t = context?.trends || {};
+    const obs = context?.observations || [];
+    const name = context?.baby?.name || 'Baby';
     const validKinds = ['morning', 'evening', '24h', '7day', 'weeklyDevelopment', 'caregiverHandover', 'pediatricAppointment'];
     if (!validKinds.includes(kind)) throw new Error(`Unsupported summary kind: ${kind}`);
-    return {
+
+    const base = {
       kind,
       generatedAt: context?.meta?.generatedAt || new Date().toISOString(),
       meta: ENGINE_META,
       facts: f,
       trends: t,
-      observations: context?.observations || [],
-      headline: `${kind} summary for ${context?.baby?.name || 'Baby'}: ${f.feeds24Count || 0} feeds (${f.totalMl24 || 0} ml), ${f.totalSleepMin24 || 0} min sleep, ${f.diaper24Count || 0} diapers.`,
+      observations: obs,
       escalationNote: KNOWLEDGE_BASE[0].escalation,
+    };
+
+    if (kind === 'morning') {
+      return {
+        ...base,
+        headline: `Morning check-in for ${name}: ${f.totalSleepMin24 || 0} min sleep and ${f.feeds24Count || 0} feed(s) in the last 24h.`,
+        sections: { overnightSleepMin: f.totalSleepMin24 || 0, wetDiapers24: f.wetDiapers24 || 0, nextAppointments: f.upcomingAppointments || [] },
+      };
+    }
+    if (kind === 'evening') {
+      return {
+        ...base,
+        headline: `Evening wrap-up for ${name}: ${f.totalMl24 || 0} ml measured across ${f.feeds24Count || 0} feed(s), ${f.diaper24Count || 0} diaper(s).`,
+        sections: { totalMl24: f.totalMl24 || 0, diaper24Count: f.diaper24Count || 0, recentNotes: obs.slice(0, 3) },
+      };
+    }
+    if (kind === '24h') {
+      return {
+        ...base,
+        headline: `24h summary for ${name}: ${f.feeds24Count || 0} feeds (${f.totalMl24 || 0} ml measured), ${f.totalSleepMin24 || 0} min sleep, ${f.diaper24Count || 0} diapers.`,
+        sections: { feeds24Count: f.feeds24Count || 0, totalMl24: f.totalMl24 || 0, totalSleepMin24: f.totalSleepMin24 || 0, wetDiapers24: f.wetDiapers24 || 0, dirtyDiapers24: f.dirtyDiapers24 || 0 },
+      };
+    }
+    if (kind === '7day') {
+      return {
+        ...base,
+        headline: `7-day trend for ${name}: ${t.feeds7dCount || 0} total feeds (${t.avgFeedsPerDay7d || 0}/day average).`,
+        sections: { feeds7dCount: t.feeds7dCount || 0, avgFeedsPerDay7d: t.avgFeedsPerDay7d || 0, latestGrowth: f.latestGrowth },
+      };
+    }
+    if (kind === 'weeklyDevelopment') {
+      return {
+        ...base,
+        headline: `Weekly development for ${name} (${context?.baby?.ageDays ?? 'age unknown'} days): ${obs.length} caregiver observation(s) logged.`,
+        sections: { ageDays: context?.baby?.ageDays ?? null, observations: obs, reference: KNOWLEDGE_BASE[3] },
+      };
+    }
+    if (kind === 'caregiverHandover') {
+      return {
+        ...base,
+        headline: `Caregiver handover for ${name}: ${f.feeds24Count || 0} feed(s) (${f.totalMl24 || 0} ml), ${f.diaper24Count || 0} diaper(s), ${obs.length} recent note(s).`,
+        sections: { whatChanged24h: { feeds: f.feeds24Count || 0, ml: f.totalMl24 || 0, sleepMin: f.totalSleepMin24 || 0, diapers: f.diaper24Count || 0 }, recentObservations: obs.slice(0, 5), upcomingAppointments: f.upcomingAppointments || [] },
+      };
+    }
+    // pediatricAppointment
+    return {
+      ...base,
+      headline: `Pediatric appointment brief for ${name}: latest growth ${f.latestGrowth ? `${f.latestGrowth.weight_g ?? '—'}g / ${f.latestGrowth.length_cm ?? '—'}cm` : 'not recorded'}, 7-day avg ${t.avgFeedsPerDay7d || 0} feeds/day.`,
+      sections: {
+        latestGrowth: f.latestGrowth,
+        avgFeedsPerDay7d: t.avgFeedsPerDay7d || 0,
+        observations: obs,
+        suggestedQuestions: [
+          'Is the current weight and length trajectory appropriate on WHO 2006 curves?',
+          'Are feeding frequency and wet diaper counts aligned with age expectations?',
+          'Which upcoming vaccinations or developmental milestones should we watch for next?',
+        ],
+        references: [KNOWLEDGE_BASE[1], KNOWLEDGE_BASE[3]],
+      },
     };
   }
 

@@ -413,7 +413,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
         <div className="field">
           <input
             type="file"
-            aria-label="Import document file"
+            aria-label={t('parity_doc_title')}
             accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp"
             disabled={docBusy}
             onChange={(e) => {
