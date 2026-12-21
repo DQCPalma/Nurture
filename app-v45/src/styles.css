@@ -1193,3 +1193,8 @@ a:focus-visible, summary:focus-visible, .chip:focus-visible, .tab-btn:focus-visi
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* V7.0 WCAG AA contrast polish for Nurture Light & Orbit Dark */
+:root { --muted: #3f5247; --text-muted: #3f5247; }
+[data-theme="dark"] { --muted: #b8c9d9; --text-muted: #b8c9d9; }
+.muted, .tiny.muted { color: var(--muted) !important; }

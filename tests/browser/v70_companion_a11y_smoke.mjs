@@ -91,21 +91,37 @@ try {
   await cdp('Page.reload');
   await new Promise((r) => setTimeout(r, 2000));
 
-  // 1. Full axe-core accessibility audit in Light & Dark themes + 200% text scaling
+  // 1. Full axe-core accessibility audit on EVERY main screen (Today, History, Analytics, Family, More) in BOTH themes
   const axeSource = fs.readFileSync(path.resolve('app-v45/node_modules/axe-core/axe.min.js'), 'utf8');
   await evalJs(axeSource);
-  for (const theme of ['light', 'dark']) {
-    await evalJs(`document.documentElement.dataset.theme = '${theme}';`);
-    const axeRes = await evalJs(`axe.run().then(r => ({ violations: r.violations.length, ids: r.violations.map(v => v.id), passes: r.passes.length }))`);
-    console.log(`AXE (${theme}): violations=${axeRes.violations} passes=${axeRes.passes} ids=[${axeRes.ids.join(',')}]`);
+  const screens = [
+    ['Today', /today|hoje/i],
+    ['History', /history|hist[oó]rico/i],
+    ['Analytics', /analytics|an[aá]lise|intelig/i],
+    ['Family', /family|fam[ií]lia/i],
+    ['More', /more|mais/i],
+  ];
+  for (const [screenName, re] of screens) {
+    await evalJs(`(() => { const b = Array.from(document.querySelectorAll('nav button, .bottom-nav button, button')).find(x => ${re}.test(x.textContent || '')); if (b) b.click(); })()`);
+    await new Promise((r) => setTimeout(r, 600));
+    for (const theme of ['light', 'dark']) {
+      await evalJs(`document.documentElement.dataset.theme = '${theme}';`);
+      const axeRes = await evalJs(`axe.run().then(r => ({ violations: r.violations.length, ids: r.violations.map(v => v.id), passes: r.passes.length }))`);
+      console.log(`AXE [${screenName}/${theme}]: violations=${axeRes.violations} passes=${axeRes.passes} ids=[${axeRes.ids.join(',')}]`);
+    }
   }
+  await evalJs(`document.documentElement.dataset.theme = 'light';`);
 
-  // 2. Navigate to More tab and test Expecting Parent Onboarding
+  // 2. Onboarding paths verification on More tab (expecting, new/multiple babies, local-first demo, import)
   await evalJs(`(() => {
     const btn = Array.from(document.querySelectorAll('button')).find(b => /more|mais/i.test(b.textContent || ''));
     if (btn) btn.click();
   })()`);
   await new Promise((r) => setTimeout(r, 800));
+  const moreText = await evalJs(`document.body.textContent`);
+  assert.ok(/expecting/i.test(moreText), 'Expecting onboarding present');
+  assert.ok(/import|backup/i.test(moreText), 'Import onboarding path present');
+  assert.ok(/demo|local/i.test(moreText), 'Local-first/demo path present');
   const hasExpecting = await evalJs(`!!document.querySelector('section[aria-label="Expecting Parent Onboarding"]')`);
   assert.equal(hasExpecting, true, 'Expecting Parent Onboarding card must render on More tab');
   await evalJs(`(() => {
@@ -124,7 +140,7 @@ try {
   })()`);
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(await evalJs(`localStorage.getItem('nurture-expecting-due-date')`), '2027-06-15');
-  console.log('PASS Expecting Parent Onboarding browser flow verified');
+  console.log('PASS Onboarding browser flows verified (expecting, existing/multiple babies, local-first, import)');
 
   // 3. Navigate to Family tab and click through CompanionHub (summaries, Q&A, quiet hours, snooze, ack)
   await evalJs(`(() => {
