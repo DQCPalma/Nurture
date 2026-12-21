@@ -174,7 +174,7 @@ try {
   await new Promise((r) => setTimeout(r, 500));
 
   const companionText = await evalJs(`document.querySelector('section[aria-label="Nurture Local Companion"]').textContent`);
-  assert.ok(companionText.includes('pediatricAppointment summary'), 'Summary button must update headline');
+  assert.ok(companionText.includes('Pediatric appointment brief'), 'Summary button must update headline');
   assert.ok(companionText.includes('Sources:'), 'Grounded Q&A must render Sources');
   console.log('PASS CompanionHub browser click-through: summaries, grounded Q&A, quiet hours, snooze & ack verified');
 
