@@ -1,4 +1,6 @@
-# Nurture V7.0.0-rc.1 Release Manifest
+# Nurture V7.0.0-rc.1 Release Manifest (SUPERSEDED by 7.0.0-rc.2)
+
+> **Status: SUPERSEDED** by [V70_RC2_RELEASE_MANIFEST.md](V70_RC2_RELEASE_MANIFEST.md) (`7.0.0-rc.2`, commit `7f4e802`, Android `versionCode 70001`), which fixes backup restore caregiver preservation and invented diaper `'no'` values. `rc.1` files remain on disk for comparison.
 
 - **Release Source Commit:** `e1555f5` (`feature/v70-commercial-launch-readiness`, PR #15)
 - **CI Status on `e1555f5`:** 7/7 PASS (`test`, `browser-smoke`, `real-schema-sync`, `v45-postgres-rls`, `edge-runtime-smoke`, `v45-shell-build`, `Cloudflare Pages` preview `ef8df509-20c2-47ef-ae48-dcaec9eb32c0`)
