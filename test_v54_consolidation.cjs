@@ -258,6 +258,21 @@ async function run() {
     assert.ok(ms < 8000, `${ms} ms`);
   });
 
+  await test('Native Android versionName matches release-manifest.json, versionCode > 40312, and debug uses .rc suffix', () => {
+    const manifest = JSON.parse(fs.readFileSync('./release-manifest.json', 'utf8'));
+    const gradle = fs.readFileSync('./native/mobile/android/app/build.gradle', 'utf8');
+    const vnMatch = gradle.match(/versionName\s+"([^"]+)"/);
+    const vcMatch = gradle.match(/versionCode\s+(\d+)/);
+    const appIdMatch = gradle.match(/applicationId\s+"([^"]+)"/);
+    assert.ok(vnMatch, 'versionName must be declared in Android build.gradle');
+    assert.ok(vcMatch, 'versionCode must be declared in Android build.gradle');
+    assert.ok(appIdMatch, 'applicationId must be declared in Android build.gradle');
+    assert.equal(vnMatch[1], manifest.version, `Android versionName (${vnMatch[1]}) must match release-manifest.json (${manifest.version})`);
+    assert.ok(Number(vcMatch[1]) > 40312, `Android versionCode (${vcMatch[1]}) must be > 40312 to leave room for V4.3.12`);
+    assert.equal(appIdMatch[1], 'pt.francisco.babycare', 'Release applicationId must remain pt.francisco.babycare');
+    assert.match(gradle, /debug\s*\{[\s\S]*?applicationIdSuffix\s+"\.rc"/, 'Debug buildType must use applicationIdSuffix ".rc" for side-by-side install');
+  });
+
   console.log(`\nV5.4 consolidation: ${passed} tests passed`);
 }
 run().catch((e) => { console.error('FAIL:', e); process.exit(1); });
