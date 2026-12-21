@@ -67,6 +67,21 @@ try {
     assert.equal(headlines.size, 7, 'All 7 summaries must have distinct purpose-built headlines');
     const handover = AI.generateSummary('caregiverHandover', ctx);
     assert.ok(handover.sections.whatChanged24h && handover.sections.recentObservations);
+    assert.equal(handover.sections.whatChanged.fallbackTo24h, true, 'Single-caregiver handover falls back to 24h');
+
+    // Multi-caregiver handover delta since last entry by another caregiver
+    const multiRecs = [
+      { id: 'f1', babyId: 'b1', type: 'feed', at: '2026-12-21T04:00:00Z', ml: 120, createdBy: 'caregiver-B' },
+      { id: 'f2', babyId: 'b1', type: 'feed', at: '2026-12-21T07:00:00Z', ml: 140, createdBy: 'caregiver-A' },
+      { id: 'o1', babyId: 'b1', type: 'observation', at: '2026-12-21T08:00:00Z', note: 'Happy after feed', createdBy: 'caregiver-A' },
+    ];
+    const multiCtx = AI.buildBabyContext({ baby, records: multiRecs, currentCaregiverId: 'caregiver-A', now });
+    const multiHandover = AI.generateSummary('caregiverHandover', multiCtx);
+    assert.equal(multiHandover.sections.whatChanged.fallbackTo24h, false);
+    assert.equal(multiHandover.sections.whatChanged.otherCaregiverId, 'caregiver-B');
+    assert.equal(multiHandover.sections.whatChanged.feeds, 1);
+    assert.equal(multiHandover.sections.whatChanged.ml, 140);
+    assert.equal(multiHandover.sections.whatChanged.observations.length, 1);
     const appt = AI.generateSummary('pediatricAppointment', ctx);
     assert.ok(Array.isArray(appt.sections.suggestedQuestions) && appt.sections.suggestedQuestions.length >= 3);
     assert.throws(() => AI.createCompanionProvider({ mode: 'external-paid' }), /disabled by policy/);

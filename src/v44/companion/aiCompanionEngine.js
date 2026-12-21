@@ -68,7 +68,7 @@
     return Number.isFinite(t) ? t : null;
   }
 
-  function buildBabyContext({ baby, records = [], now = new Date() } = {}) {
+  function buildBabyContext({ baby, records = [], currentCaregiverId = null, now = new Date() } = {}) {
     const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
     const h24 = nowMs - 24 * 3600000;
     const d7 = nowMs - 7 * 24 * 3600000;
@@ -110,9 +110,48 @@
     const birthMs = baby?.birth ? toMs(baby.birth) : (baby?.birthDate ? toMs(baby.birthDate) : null);
     const ageDays = birthMs !== null ? Math.max(0, Math.floor((nowMs - birthMs) / 86400000)) : null;
 
+    // Caregiver handover delta: records since the last entry by another caregiver (fallback to 24h)
+    const authorOf = (r) => r.createdBy || r.updatedBy || r.authorId || null;
+    const otherEntries = currentCaregiverId
+      ? scoped.filter((r) => { const a = authorOf(r); return a && a !== currentCaregiverId && toMs(r.at) !== null; })
+          .sort((a, b) => (toMs(b.at) || 0) - (toMs(a.at) || 0))
+      : [];
+    let handoverDelta;
+    if (otherEntries.length > 0) {
+      const sinceMs = toMs(otherEntries[0].at);
+      const sinceRecs = scoped.filter((r) => { const ms = toMs(r.at); return ms !== null && ms > sinceMs && ms <= nowMs; });
+      const sFeeds = sinceRecs.filter((r) => r.type === 'feed');
+      const sMl = sFeeds.filter((f) => Number.isFinite(Number(f.ml))).reduce((s, f) => s + Number(f.ml), 0);
+      const sSleep = sinceRecs.filter((r) => r.type === 'sleep').reduce((s, x) => s + (Number(x.durationMin ?? x.minutes) || 0), 0);
+      const sDiapers = sinceRecs.filter((r) => r.type === 'diaper').length;
+      const sObs = sinceRecs.filter((r) => r.type === 'observation' || r.collection === 'observations').map((o) => ({ at: o.at, note: o.note || '' }));
+      handoverDelta = {
+        fallbackTo24h: false,
+        sinceAt: otherEntries[0].at,
+        otherCaregiverId: authorOf(otherEntries[0]),
+        feeds: sFeeds.length,
+        ml: sMl,
+        sleepMin: sSleep,
+        diapers: sDiapers,
+        observations: sObs,
+      };
+    } else {
+      handoverDelta = {
+        fallbackTo24h: true,
+        sinceAt: new Date(h24).toISOString(),
+        otherCaregiverId: null,
+        feeds: feeds24.length,
+        ml: totalMl24,
+        sleepMin: totalSleepMin24,
+        diapers: diapers24.length,
+        observations: observations.slice(0, 5).map((o) => ({ at: o.at, note: o.note || '' })),
+      };
+    }
+
     return {
       meta: { ...ENGINE_META, generatedAt: new Date(nowMs).toISOString() },
       baby: { id: babyId, name: baby?.name || 'Baby', ageDays },
+      handoverDelta,
       facts: {
         feeds24Count: feeds24.length,
         measuredFeeds24Count: measuredFeeds24.length,
@@ -257,10 +296,12 @@
       };
     }
     if (kind === 'caregiverHandover') {
+      const hd = context?.handoverDelta || { fallbackTo24h: true, feeds: f.feeds24Count || 0, ml: f.totalMl24 || 0, sleepMin: f.totalSleepMin24 || 0, diapers: f.diaper24Count || 0, observations: obs.slice(0, 5) };
+      const scopeLabel = hd.fallbackTo24h ? 'last 24h' : `since ${hd.sinceAt} (other caregiver)`;
       return {
         ...base,
-        headline: `Caregiver handover for ${name}: ${f.feeds24Count || 0} feed(s) (${f.totalMl24 || 0} ml), ${f.diaper24Count || 0} diaper(s), ${obs.length} recent note(s).`,
-        sections: { whatChanged24h: { feeds: f.feeds24Count || 0, ml: f.totalMl24 || 0, sleepMin: f.totalSleepMin24 || 0, diapers: f.diaper24Count || 0 }, recentObservations: obs.slice(0, 5), upcomingAppointments: f.upcomingAppointments || [] },
+        headline: `Caregiver handover for ${name} (${scopeLabel}): ${hd.feeds} feed(s) (${hd.ml} ml), ${hd.diapers} diaper(s), ${hd.observations.length} note(s).`,
+        sections: { whatChanged: hd, whatChanged24h: { feeds: f.feeds24Count || 0, ml: f.totalMl24 || 0, sleepMin: f.totalSleepMin24 || 0, diapers: f.diaper24Count || 0 }, recentObservations: hd.observations, upcomingAppointments: f.upcomingAppointments || [] },
       };
     }
     // pediatricAppointment
