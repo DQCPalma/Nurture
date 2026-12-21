@@ -668,6 +668,20 @@ export function App() {
 
   async function handleImportAuthorizedLegacyPlan(preview: any): Promise<any> {
     const familyId = !demoMode && userId ? selectedFamilyId : null;
+    const liveAccountId = userId || 'local-device';
+    const liveFamilyId = familyId || 'local-family';
+    const liveBabyId = activeBaby?.id || null;
+    const binding = preview?.authorizationBinding;
+    if (
+      !binding ||
+      !binding.sourceHash ||
+      binding.accountId !== liveAccountId ||
+      binding.familyId !== liveFamilyId ||
+      binding.babyId !== liveBabyId ||
+      (preview.sourceHash && binding.sourceHash !== preview.sourceHash)
+    ) {
+      throw new Error('Import authorization refused at persistence: account, family, baby, or source hash mismatch.');
+    }
     const scope = scopeGenRef.current;
     const checkpointKey = `migration_checkpoint:${activeNamespace}`;
     const savedState = (await persistence.readMeta(checkpointKey)) || { completedKeys: [], idMap: {} };
@@ -1700,6 +1714,10 @@ export function App() {
                   installPrompt={installPrompt}
                   swUpdateReady={Boolean(swWaiting)}
                   isCloudSignedIn={Boolean(userId && cloud.isConfigured())}
+                  accountId={userId || 'local-device'}
+                  accountLabel={userEmail || t('local_only')}
+                  familyId={(!demoMode && userId ? selectedFamilyId : null) || 'local-family'}
+                  familyLabel={((families.find((f) => f.family_id === selectedFamilyId) as any)?.display_name || (families.find((f) => f.family_id === selectedFamilyId) as any)?.name || selectedFamilyId || t('local_only'))}
                   onApplySwUpdate={() => {
                     if (swWaiting) {
                       swWaiting.postMessage({ type: 'SKIP_WAITING' });

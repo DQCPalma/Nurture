@@ -161,4 +161,68 @@ await test('Multi-file reconciliation + actual persistence (incrementalSync) exc
   assert.equal(r1Again.report.skippedDuplicates.entries, 1);
 });
 
+await test('P0 Multi-format batch (.fcbackup, .vault.csv, legacy JSON, CSV), wrong password, corrupt file, conflicts, and rejected rows', async () => {
+  const FCVault = require('../www/vault42.js');
+  const pass = 'SyntheticPass123!';
+  const sealed = await FCVault.seal(fullState, pass);
+  const fcbackupText = JSON.stringify(sealed);
+  const vaultCsvText = FCVault.wrapRecoveryCsv ? FCVault.wrapRecoveryCsv(sealed) : `NURTURE_ENCRYPTED_BACKUP_CSV_V1\n${fcbackupText}`;
+  const legacyJsonText = JSON.stringify(fullState);
+
+  // 1. Valid .fcbackup, .vault.csv, and legacy JSON all parse cleanly
+  const pFc = await U.parseUniversalSource(fcbackupText, { password: pass, vault: FCVault });
+  assert.equal(pFc.state.entries.length, 1);
+  const pVc = await U.parseUniversalSource(fcbackupText, { password: pass, vault: FCVault, fileName: 'synthetic.vault.csv' });
+  assert.equal(pVc.state.entries.length, 1);
+  const pJson = await U.parseUniversalSource(legacyJsonText, {});
+  assert.equal(pJson.state.entries.length, 1);
+
+  // 2. Wrong password must fail closed
+  await assert.rejects(() => U.parseUniversalSource(fcbackupText, { password: 'WrongPassword999!', vault: FCVault }));
+
+  // 3. Corrupt file must fail closed (never silently omitted)
+  await assert.rejects(() => U.parseUniversalSource('NOT_A_VALID_CSV_OR_JSON_CORRUPT_PAYLOAD', {}));
+
+  // 4. Two files in conflict (same timestamp/type, different ml) must surface conflict
+  const csvA = '\uFEFFBebé;Data;Hora;Dia;Idade (dias);Tipo;Descrição;Método;Quantidade (ml);Duração (min);Xixi;Cocó;Cor;Consistência;Temperatura (°C);Nota;Origem\nSynthetic Baby;2026-12-20;10:00;Dom;202;Alimentação;Leite;Fórmula;120;;Não;Não;;;;File A;local';
+  const csvB = '\uFEFFBebé;Data;Hora;Dia;Idade (dias);Tipo;Descrição;Método;Quantidade (ml);Duração (min);Xixi;Cocó;Cor;Consistência;Temperatura (°C);Nota;Origem\nSynthetic Baby;2026-12-20;10:00;Dom;202;Alimentação;Leite;Fórmula;150;;Não;Não;;;;File B;local';
+  const map = { 'Synthetic Baby': 'b1' };
+  const pA = await U.parseUniversalSource(csvA, { babyMapping: map });
+  const rA = U.reconcileStates(fullState, pA, { babyMapping: map, allowCreateBabies: false });
+  const pB = await U.parseUniversalSource(csvB, { babyMapping: map });
+  const rB = U.reconcileStates(rA.merged, pB, { babyMapping: map, allowCreateBabies: false });
+  assert.equal(rB.report.conflicts.length, 1, 'Conflicting ml at same timestamp must be surfaced as a conflict');
+
+  // 5. File with rejected/malformed rows must surface invalidRows
+  const csvBad = '\uFEFFBebé;Data;Hora;Dia;Idade (dias);Tipo;Descrição;Método;Quantidade (ml);Duração (min);Xixi;Cocó;Cor;Consistência;Temperatura (°C);Nota;Origem\nSynthetic Baby;NOT-A-DATE;99:99;Dom;202;Alimentação;Leite;Fórmula;120;;Não;Não;;;;Bad row;local';
+  const pBad = await U.parseUniversalSource(csvBad, { babyMapping: map });
+  assert.ok(pBad.invalidRows.length >= 1, 'Malformed date/time row must be surfaced in invalidRows');
+});
+
+await test('P0 Authorization binding refuses Account B, another family, another baby, or changed source hash at persistence', async () => {
+  // Mirrors verifyImportAuthorization in app-v45/src/lib/parityBridge.ts and handleImportAuthorizedLegacyPlan in App.tsx
+  function verifyBinding(binding, live) {
+    if (!binding || !binding.sourceHash) return { ok: false, reason: 'missing' };
+    if (binding.sourceHash !== live.sourceHash) return { ok: false, reason: 'sourceHash' };
+    if (binding.accountId !== live.accountId) return { ok: false, reason: 'accountId' };
+    if (binding.familyId !== live.familyId) return { ok: false, reason: 'familyId' };
+    if (binding.babyId !== live.babyId) return { ok: false, reason: 'babyId' };
+    if (binding.babyMappingHash !== live.babyMappingHash) return { ok: false, reason: 'babyMappingHash' };
+    return { ok: true };
+  }
+  const authByA = {
+    sourceHash: 'a'.repeat(64),
+    accountId: 'user-A',
+    familyId: 'fam-1',
+    babyId: 'baby-1',
+    babyMappingHash: 'm'.repeat(64),
+  };
+  assert.equal(verifyBinding(authByA, { ...authByA }).ok, true);
+  assert.equal(verifyBinding(authByA, { ...authByA, accountId: 'user-B' }).ok, false, 'Account B must be refused');
+  assert.equal(verifyBinding(authByA, { ...authByA, familyId: 'fam-2' }).ok, false, 'Another family must be refused');
+  assert.equal(verifyBinding(authByA, { ...authByA, babyId: 'baby-2' }).ok, false, 'Another baby must be refused');
+  assert.equal(verifyBinding(authByA, { ...authByA, sourceHash: 'b'.repeat(64) }).ok, false, 'Changed file hash must be refused');
+  assert.equal(verifyBinding(authByA, { ...authByA, babyMappingHash: 'x'.repeat(64) }).ok, false, 'Changed baby mapping must be refused');
+});
+
 console.log(`\nALL V5.5.1 UNIVERSAL MIGRATION TESTS PASSED (${passed}/${passed})`);

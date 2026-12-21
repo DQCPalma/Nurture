@@ -12,10 +12,12 @@ import {
   exportPlainBackup,
   exportPremiumPdf,
   extractTextFromLocalFile,
+  hashBabyMapping,
   parseLocalDocument,
   previewLegacyBackupImport,
   readImportSourceFiles,
   searchKnowledge,
+  verifyImportAuthorization,
   type ImportSourceFile,
 } from '../lib/parityBridge';
 
@@ -29,6 +31,10 @@ interface ParityToolsProps {
   installPrompt: any;
   swUpdateReady: boolean;
   isCloudSignedIn: boolean;
+  accountId: string;
+  accountLabel: string;
+  familyId: string;
+  familyLabel: string;
   onApplySwUpdate: () => void;
   onImportAuthorizedPlan: (preview: any) => Promise<any>;
   onApplyDocProposals: (proposals: any) => Promise<number>;
@@ -48,6 +54,10 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
   installPrompt,
   swUpdateReady,
   isCloudSignedIn,
+  accountId,
+  accountLabel,
+  familyId,
+  familyLabel,
   onApplySwUpdate,
   onImportAuthorizedPlan,
   onApplyDocProposals,
@@ -91,7 +101,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
     setAuthorizeImport(false);
     setImportPreview(null);
     setExplicitBabyMapping({});
-  }, [activeBaby?.id, isCloudSignedIn]);
+  }, [activeBaby?.id, isCloudSignedIn, accountId, familyId]);
   const [docText, setDocText] = useState('');
   const [docEngine, setDocEngine] = useState('');
   const [docBusy, setDocBusy] = useState(false);
@@ -119,7 +129,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
     if (!activeBaby) return;
     try {
       await exportCsvRecords(babies, records, activeBaby.id, reportDays);
-      onToast('CSV exportado.');
+      onToast(t('parity_csv_done'));
     } catch (err) {
       setToolMsg(err instanceof Error ? err.message : t('ui_csv_failed'));
     }
@@ -128,15 +138,22 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
   async function runPreviewWithResolutions(nextRes = resolutionState, nextBabyMap = explicitBabyMapping) {
     try {
       const prev = await previewLegacyBackupImport(importFiles, importPass, nextRes, activeBaby, records, nextBabyMap, {
-        accountId: isCloudSignedIn ? 'cloud' : 'local',
-        familyId: activeBaby?.id || null,
+        accountId,
+        familyId,
       });
+      const babyMappingHash = await hashBabyMapping(nextBabyMap);
       setAuthorizeImport(false);
       setImportPreview({
         ...prev,
         sourceHash: importSourceHash,
         targetBabyId: activeBaby?.id || null,
-        targetMode: isCloudSignedIn ? 'cloud' : 'local',
+        authorizationBinding: {
+          sourceHash: importSourceHash,
+          accountId,
+          familyId,
+          babyId: activeBaby?.id || null,
+          babyMappingHash,
+        },
       });
       const uIssues = (prev.universalMeta?.invalidRows?.length || 0) + (prev.universalMeta?.unresolvedBabies?.length || 0) + (prev.universalMeta?.reconciliation?.conflicts?.length || 0);
       setToolMsg(
@@ -159,14 +176,17 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
 
   async function handleExecuteImport() {
     if (!importPreview || !authorizeImport || importPreview.requiresResolution) return;
-    const currentMode = isCloudSignedIn ? 'cloud' : 'local';
-    if (
-      importPreview.sourceHash !== importSourceHash ||
-      importPreview.targetBabyId !== (activeBaby?.id || null) ||
-      importPreview.targetMode !== currentMode
-    ) {
+    const liveMappingHash = await hashBabyMapping(explicitBabyMapping);
+    const check = verifyImportAuthorization(importPreview.authorizationBinding, {
+      sourceHash: importSourceHash,
+      accountId,
+      familyId,
+      babyId: activeBaby?.id || null,
+      babyMappingHash: liveMappingHash,
+    });
+    if (!check.ok) {
       setAuthorizeImport(false);
-      setToolMsg('Source or destination changed; re-run preview before importing.');
+      setToolMsg(t('parity_source_or_dest_changed'));
       return;
     }
     const report = await onImportAuthorizedPlan(importPreview);
@@ -403,6 +423,9 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                 </ul>
               )}
 
+              <p className="muted" data-testid="import-destination-confirm" style={{ fontSize: 12, margin: '6px 0' }}>
+                Destination: <b>{accountLabel}</b> · <b>{familyLabel}</b> · <b>{activeBaby?.name || '—'}</b>
+              </p>
               <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input type="checkbox" style={{ width: 'auto' }} checked={authorizeImport} onChange={(e) => setAuthorizeImport(e.target.checked)} />
                 {t('parity_import_permission')}

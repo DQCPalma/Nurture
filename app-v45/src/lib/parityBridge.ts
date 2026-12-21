@@ -269,18 +269,51 @@ export interface PerFilePreviewSummary {
   isReferenceOnly: boolean;
 }
 
+export interface ImportAuthorizationBinding {
+  sourceHash: string;
+  accountId: string;
+  familyId: string;
+  babyId: string | null;
+  babyMappingHash: string;
+}
+
+export function verifyImportAuthorization(
+  binding: ImportAuthorizationBinding | null | undefined,
+  live: ImportAuthorizationBinding
+): { ok: boolean; reason?: string } {
+  if (!binding) return { ok: false, reason: 'Missing import authorization binding.' };
+  if (!binding.sourceHash || binding.sourceHash !== live.sourceHash) {
+    return { ok: false, reason: 'Source files hash changed after authorization.' };
+  }
+  if (binding.accountId !== live.accountId) {
+    return { ok: false, reason: 'Authenticated account changed after authorization.' };
+  }
+  if (binding.familyId !== live.familyId) {
+    return { ok: false, reason: 'Destination family changed after authorization.' };
+  }
+  if (binding.babyId !== live.babyId) {
+    return { ok: false, reason: 'Destination baby changed after authorization.' };
+  }
+  if (binding.babyMappingHash !== live.babyMappingHash) {
+    return { ok: false, reason: 'Explicit baby mapping changed after authorization.' };
+  }
+  return { ok: true };
+}
+
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  if (globalThis.crypto?.subtle) {
-    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes as BufferSource);
-    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('WebCrypto SHA-256 unavailable; cannot bind import authorization.');
   }
-  let h1 = 0xdeadbeef ^ bytes.length;
-  let h2 = 0x41c6ce57 ^ bytes.length;
-  for (let i = 0; i < bytes.length; i++) {
-    h1 = Math.imul(h1 ^ bytes[i], 2654435761);
-    h2 = Math.imul(h2 ^ bytes[i], 1597334677);
-  }
-  return ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0')).repeat(4);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes as BufferSource);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function hashBabyMapping(mapping: Record<string, string>): Promise<string> {
+  const canonical = Object.entries(mapping || {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=>${v}`)
+    .join('\n');
+  return sha256Hex(new TextEncoder().encode(canonical));
 }
 
 export async function readImportSourceFiles(files: File[]): Promise<{ sources: ImportSourceFile[]; batchHash: string }> {
