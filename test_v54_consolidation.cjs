@@ -260,17 +260,26 @@ async function run() {
 
   await test('Native Android versionName matches release-manifest.json, versionCode > 40312, and debug uses .rc suffix', () => {
     const manifest = JSON.parse(fs.readFileSync('./release-manifest.json', 'utf8'));
-    const gradle = fs.readFileSync('./native/mobile/android/app/build.gradle', 'utf8');
-    const vnMatch = gradle.match(/versionName\s+"([^"]+)"/);
-    const vcMatch = gradle.match(/versionCode\s+(\d+)/);
-    const appIdMatch = gradle.match(/applicationId\s+"([^"]+)"/);
-    assert.ok(vnMatch, 'versionName must be declared in Android build.gradle');
-    assert.ok(vcMatch, 'versionCode must be declared in Android build.gradle');
-    assert.ok(appIdMatch, 'applicationId must be declared in Android build.gradle');
-    assert.equal(vnMatch[1], manifest.version, `Android versionName (${vnMatch[1]}) must match release-manifest.json (${manifest.version})`);
-    assert.ok(Number(vcMatch[1]) > 40312, `Android versionCode (${vcMatch[1]}) must be > 40312 to leave room for V4.3.12`);
-    assert.equal(appIdMatch[1], 'pt.francisco.babycare', 'Release applicationId must remain pt.francisco.babycare');
-    assert.match(gradle, /debug\s*\{[\s\S]*?applicationIdSuffix\s+"\.rc"/, 'Debug buildType must use applicationIdSuffix ".rc" for side-by-side install');
+    const mobilePkg = JSON.parse(fs.readFileSync('./native/mobile/package.json', 'utf8'));
+    const patchScript = fs.readFileSync('./native/mobile/patch-android.mjs', 'utf8');
+    assert.equal(mobilePkg.version, manifest.version, `native/mobile/package.json (${mobilePkg.version}) must match release-manifest.json (${manifest.version})`);
+    assert.ok(mobilePkg.scripts['android:sync:universal'].includes('patch-android.mjs'), 'android:sync:universal must run patch-android.mjs');
+    const [ma, mi, pa] = mobilePkg.version.split('-')[0].split('.').map((n) => parseInt(n, 10));
+    const expectedCode = ma * 10000 + mi * 100 + pa;
+    assert.ok(Number.isInteger(expectedCode) && expectedCode > 40312, `Computed Android versionCode (${expectedCode}) must be > 40312`);
+    assert.ok(patchScript.includes('applicationIdSuffix ".rc"'), 'patch-android.mjs must configure debug applicationIdSuffix ".rc"');
+    const gradlePath = './native/mobile/android/app/build.gradle';
+    if (fs.existsSync(gradlePath)) {
+      const gradle = fs.readFileSync(gradlePath, 'utf8');
+      const vnMatch = gradle.match(/versionName\s+"([^"]+)"/);
+      const vcMatch = gradle.match(/versionCode\s+(\d+)/);
+      const appIdMatch = gradle.match(/applicationId\s+"([^"]+)"/);
+      assert.ok(vnMatch && vcMatch && appIdMatch, 'build.gradle must declare versionName, versionCode, and applicationId');
+      assert.equal(vnMatch[1], manifest.version, `Android versionName (${vnMatch[1]}) must match release-manifest.json (${manifest.version})`);
+      assert.equal(Number(vcMatch[1]), expectedCode, `Android versionCode (${vcMatch[1]}) must equal ${expectedCode}`);
+      assert.equal(appIdMatch[1], 'pt.francisco.babycare', 'Release applicationId must remain pt.francisco.babycare');
+      assert.match(gradle, /debug\s*\{[\s\S]*?applicationIdSuffix\s+"\.rc"/, 'Debug buildType must use applicationIdSuffix ".rc"');
+    }
   });
 
   console.log(`\nV5.4 consolidation: ${passed} tests passed`);
