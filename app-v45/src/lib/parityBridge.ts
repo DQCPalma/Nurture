@@ -67,12 +67,12 @@ export function toLegacyState(
         method: r.method,
         ml: r.ml ?? undefined,
         minutes: r.minutes ?? undefined,
-        pee: r.diaper === 'wet' || r.diaper === 'both' ? 'yes' : r.diaper === 'unknown' ? 'unknown' : 'no',
-        poo: r.diaper === 'dirty' || r.diaper === 'both' ? 'yes' : r.diaper === 'unknown' ? 'unknown' : 'no',
+        pee: extra.pee ?? (r.diaper === 'wet' || r.diaper === 'both' ? 'yes' : r.diaper === 'unknown' ? 'unknown' : 'no'),
+        poo: extra.poo ?? (r.diaper === 'dirty' || r.diaper === 'both' ? 'yes' : r.diaper === 'unknown' ? 'unknown' : 'no'),
         temperature: r.temperature ?? undefined,
         title: r.title,
         note: r.note || '',
-        source: r.caregiver || '',
+        source: r.caregiver || extra.source || '',
       });
     }
   }
@@ -249,83 +249,307 @@ export async function exportEncryptedBackup(
   });
 }
 
+export interface ImportSourceFile {
+  name: string;
+  bytes: Uint8Array;
+  sha256: string;
+}
+
+export interface PerFilePreviewSummary {
+  name: string;
+  sha256: string;
+  format: string;
+  entries: number;
+  measures: number;
+  appointments: number;
+  observations: number;
+  rejectedRows: number;
+  conflicts: number;
+  warnings: string[];
+  isReferenceOnly: boolean;
+}
+
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  if (globalThis.crypto?.subtle) {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes as BufferSource);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h1 = 0xdeadbeef ^ bytes.length;
+  let h2 = 0x41c6ce57 ^ bytes.length;
+  for (let i = 0; i < bytes.length; i++) {
+    h1 = Math.imul(h1 ^ bytes[i], 2654435761);
+    h2 = Math.imul(h2 ^ bytes[i], 1597334677);
+  }
+  return ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0')).repeat(4);
+}
+
+export async function readImportSourceFiles(files: File[]): Promise<{ sources: ImportSourceFile[]; batchHash: string }> {
+  const sources: ImportSourceFile[] = await Promise.all(
+    files.map(async (f) => {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const sha256 = await sha256Hex(bytes);
+      return { name: f.name || 'unnamed', bytes, sha256 };
+    })
+  );
+  const canonical = sources
+    .map((s) => `${s.name}:${s.sha256}`)
+    .sort()
+    .join('\n');
+  const batchHash = await sha256Hex(new TextEncoder().encode(canonical));
+  return { sources, batchHash };
+}
+
+function decodeSourceText(bytes: Uint8Array): string {
+  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+}
+
+function tagProvenance<T extends Record<string, any>>(items: T[], fileName: string, sha256: string): T[] {
+  return (items || []).map((item) => ({
+    ...item,
+    _provenance: {
+      ...(item._provenance && typeof item._provenance === 'object' ? item._provenance : {}),
+      fileName,
+      fileSha256: sha256,
+    },
+  }));
+}
+
 export async function previewLegacyBackupImport(
-  rawText: string,
+  rawInput: string | ImportSourceFile[],
   password: string,
   resolutions: Record<string, any>,
   activeBaby?: BabyProfile | null,
   existingRecords?: CareRecordItem[],
-  explicitBabyMapping?: Record<string, string>
+  explicitBabyMapping?: Record<string, string>,
+  destinationContext?: { accountId?: string | null; familyId?: string | null }
 ) {
-  const trimmed = String(rawText || '').trim();
-  let sourceForPreview: any;
-  let universalMeta: any = null;
-  if (trimmed.startsWith('{')) {
-    sourceForPreview = JSON.parse(trimmed);
-  } else {
-    // Require explicit source-to-target baby mapping (never match by name alone, never fabricate birth dates)
-    const mapping: Record<string, string> = { ...(explicitBabyMapping || {}) };
-    const parsed = await UniversalMigration.parseUniversalSource(trimmed, {
-      targetBabyId: null,
-      babyMapping: mapping,
-    });
-    const existingLegacy = activeBaby
-      ? toLegacyState([activeBaby], existingRecords || [], activeBaby.id, 'light', {})
-      : { babies: [], entries: [], measures: [], appointments: [], observations: [], sleepTimers: {} };
-    const reconciliation = UniversalMigration.reconcileStates(existingLegacy, parsed, {
+  const sources: ImportSourceFile[] = typeof rawInput === 'string'
+    ? [{ name: 'inline-source', bytes: new TextEncoder().encode(rawInput), sha256: await sha256Hex(new TextEncoder().encode(rawInput)) }]
+    : rawInput;
+
+  if (!sources.length) {
+    throw new Error('No source files selected.');
+  }
+
+  // Single JSON/encrypted legacy backup fast-path (preserves full LegacyMigration vault/resolution flow)
+  if (sources.length === 1) {
+    const singleText = decodeSourceText(sources[0].bytes).trim();
+    if (singleText.startsWith('{')) {
+      const parsedJson = JSON.parse(singleText);
+      const preview = await LegacyMigration.previewLegacyMigration(parsedJson, {
+        password: password || undefined,
+        vault: FCVault,
+        defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Lisbon',
+        resolutions: resolutions || {},
+      });
+      const perFileSummaries: PerFilePreviewSummary[] = [{
+        name: sources[0].name,
+        sha256: sources[0].sha256,
+        format: parsedJson.v && parsedJson.ct ? 'fcbackup_encrypted' : 'legacy_json',
+        entries: preview.counts.entries || 0,
+        measures: preview.counts.measures || 0,
+        appointments: preview.counts.appointments || 0,
+        observations: preview.counts.observations || 0,
+        rejectedRows: 0,
+        conflicts: 0,
+        warnings: [],
+        isReferenceOnly: false,
+      }];
+      return {
+        ...preview,
+        universalMeta: {
+          sourceFormat: perFileSummaries[0].format,
+          perFileSummaries,
+          warnings: [],
+          invalidRows: [],
+          unresolvedBabies: [],
+          reconciliation: {
+            skippedDuplicates: { entries: 0, measures: 0, appointments: 0, observations: 0 },
+            conflicts: [],
+          },
+          hasBlockingIssues: false,
+          destinationContext: destinationContext || null,
+        },
+      };
+    }
+  }
+
+  // Multi-file & universal CSV/backup ingestion: parse EVERY source independently, keep provenance, reconcile across all files
+  const mapping: Record<string, string> = { ...(explicitBabyMapping || {}) };
+  let workingTarget: any = activeBaby
+    ? toLegacyState([activeBaby], existingRecords || [], activeBaby.id, 'light', {})
+    : { babies: [], entries: [], measures: [], appointments: [], observations: [], sleepTimers: {} };
+
+  const perFileSummaries: PerFilePreviewSummary[] = [];
+  const allWarnings: string[] = [];
+  const allInvalidRows: any[] = [];
+  const allConflicts: any[] = [];
+  const unresolvedBabyMap = new Map<string, any>();
+  const combinedAdded = { entries: [] as any[], measures: [] as any[], appointments: [] as any[], observations: [] as any[] };
+  const totalSkipped = { entries: 0, measures: 0, appointments: 0, observations: 0 };
+
+  for (const src of sources) {
+    const text = decodeSourceText(src.bytes).trim();
+    let parsed: any;
+    try {
+      parsed = await UniversalMigration.parseUniversalSource(text, {
+        targetBabyId: null,
+        babyMapping: mapping,
+        password: password || undefined,
+        vault: FCVault,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/daily summary/i.test(msg)) {
+        allWarnings.push(`${src.name}: daily summary CSV used as reconciliation reference only (0 care events imported).`);
+        perFileSummaries.push({
+          name: src.name,
+          sha256: src.sha256,
+          format: 'daily_summary_csv',
+          entries: 0,
+          measures: 0,
+          appointments: 0,
+          observations: 0,
+          rejectedRows: 0,
+          conflicts: 0,
+          warnings: [msg],
+          isReferenceOnly: true,
+        });
+        continue;
+      }
+      throw new Error(`${src.name}: ${msg}`);
+    }
+
+    const isReferenceOnly = parsed.sourceFormat === 'daily_summary_csv';
+    const fileWarnings: string[] = [...(parsed.warnings || [])];
+    const fileInvalidRows: any[] = (parsed.invalidRows || []).map((row: any) => ({ ...row, fileName: src.name }));
+    allInvalidRows.push(...fileInvalidRows);
+    for (const sb of parsed.sourceBabies || []) {
+      if (sb.name && !mapping[sb.name]) {
+        unresolvedBabyMap.set(sb.name, sb);
+      }
+    }
+
+    if (isReferenceOnly) {
+      allWarnings.push(`${src.name}: daily summary CSV used as reconciliation reference only (0 care events imported).`);
+      perFileSummaries.push({
+        name: src.name,
+        sha256: src.sha256,
+        format: parsed.sourceFormat,
+        entries: 0,
+        measures: 0,
+        appointments: 0,
+        observations: 0,
+        rejectedRows: fileInvalidRows.length,
+        conflicts: 0,
+        warnings: fileWarnings,
+        isReferenceOnly: true,
+      });
+      continue;
+    }
+
+    const reconciliation = UniversalMigration.reconcileStates(workingTarget, parsed, {
       babyMapping: mapping,
       allowCreateBabies: false,
     });
-    const unresolvedBabies = (parsed.sourceBabies || []).filter((sb: any) => sb.name && !mapping[sb.name]);
-    const hasBlockingIssues =
-      unresolvedBabies.length > 0 ||
-      (parsed.invalidRows && parsed.invalidRows.length > 0) ||
-      (reconciliation.report.conflicts && reconciliation.report.conflicts.length > 0) ||
-      !activeBaby?.id;
 
-    universalMeta = {
-      sourceFormat: parsed.sourceFormat,
-      warnings: parsed.warnings || [],
-      invalidRows: parsed.invalidRows || [],
-      unresolvedBabies,
-      reconciliation: reconciliation.report,
-      hasBlockingIssues,
+    const addedEntries = tagProvenance(reconciliation.addedItems.entries, src.name, src.sha256);
+    const addedMeasures = tagProvenance(reconciliation.addedItems.measures, src.name, src.sha256);
+    const addedAppointments = tagProvenance(reconciliation.addedItems.appointments, src.name, src.sha256);
+    const addedObservations = tagProvenance(reconciliation.addedItems.observations, src.name, src.sha256);
+
+    combinedAdded.entries.push(...addedEntries);
+    combinedAdded.measures.push(...addedMeasures);
+    combinedAdded.appointments.push(...addedAppointments);
+    combinedAdded.observations.push(...addedObservations);
+
+    // Advance workingTarget so subsequent files in the same batch deduplicate against earlier files too
+    workingTarget = {
+      ...workingTarget,
+      entries: [...workingTarget.entries, ...addedEntries],
+      measures: [...workingTarget.measures, ...addedMeasures],
+      appointments: [...workingTarget.appointments, ...addedAppointments],
+      observations: [...workingTarget.observations, ...addedObservations],
     };
-    // Exclude confirmed duplicates from the actual import plan
-    sourceForPreview = {
-      version: 1,
-      active: activeBaby?.id || null,
-      babies: activeBaby
-        ? [{
-            id: activeBaby.id,
-            name: activeBaby.name,
-            birth: (activeBaby as any).birthDate || (activeBaby as any).birth || '',
-            sex: activeBaby.sex || 'X',
-            feeding: (activeBaby as any).feedingMode || (activeBaby as any).feeding || 'mixed',
-            interval: (activeBaby as any).feedIntervalMin || (activeBaby as any).interval || 180,
-          }]
-        : [],
-      entries: reconciliation.addedItems.entries,
-      measures: reconciliation.addedItems.measures,
-      appointments: reconciliation.addedItems.appointments,
-      observations: reconciliation.addedItems.observations,
-      sleepTimers: {},
-    };
+
+    const skipped = reconciliation.report.skippedDuplicates || {};
+    totalSkipped.entries += skipped.entries || 0;
+    totalSkipped.measures += skipped.measures || 0;
+    totalSkipped.appointments += skipped.appointments || 0;
+    totalSkipped.observations += skipped.observations || 0;
+
+    const fileConflicts = (reconciliation.report.conflicts || []).map((c: any) => ({ ...c, fileName: src.name }));
+    allConflicts.push(...fileConflicts);
+    for (const w of fileWarnings) allWarnings.push(`${src.name}: ${w}`);
+
+    perFileSummaries.push({
+      name: src.name,
+      sha256: src.sha256,
+      format: parsed.sourceFormat,
+      entries: addedEntries.length,
+      measures: addedMeasures.length,
+      appointments: addedAppointments.length,
+      observations: addedObservations.length,
+      rejectedRows: fileInvalidRows.length,
+      conflicts: fileConflicts.length,
+      warnings: fileWarnings,
+      isReferenceOnly: false,
+    });
   }
+
+  const unresolvedBabies = Array.from(unresolvedBabyMap.values());
+  const hasBlockingIssues =
+    unresolvedBabies.length > 0 ||
+    allInvalidRows.length > 0 ||
+    allConflicts.length > 0 ||
+    !activeBaby?.id;
+
+  const universalMeta = {
+    sourceFormat: perFileSummaries.map((s) => s.format).join(' + '),
+    perFileSummaries,
+    warnings: allWarnings,
+    invalidRows: allInvalidRows,
+    unresolvedBabies,
+    reconciliation: {
+      skippedDuplicates: totalSkipped,
+      conflicts: allConflicts,
+    },
+    hasBlockingIssues,
+    destinationContext: destinationContext || null,
+  };
+
+  const sourceForPreview = {
+    version: 1,
+    active: activeBaby?.id || null,
+    babies: activeBaby
+      ? [{
+          id: activeBaby.id,
+          name: activeBaby.name,
+          birth: (activeBaby as any).birthDate || (activeBaby as any).birth || '',
+          sex: activeBaby.sex || 'X',
+          feeding: (activeBaby as any).feedingMode || (activeBaby as any).feeding || 'mixed',
+          interval: (activeBaby as any).feedIntervalMin || (activeBaby as any).interval || 180,
+        }]
+      : [],
+    entries: combinedAdded.entries,
+    measures: combinedAdded.measures,
+    appointments: combinedAdded.appointments,
+    observations: combinedAdded.observations,
+    sleepTimers: {},
+  };
+
   const preview = await LegacyMigration.previewLegacyMigration(sourceForPreview, {
     password: password || undefined,
     vault: FCVault,
     defaultTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Lisbon',
     resolutions: resolutions || {},
   });
-  if (universalMeta) {
-    return {
-      ...preview,
-      requiresResolution: Boolean(preview.requiresResolution || universalMeta.hasBlockingIssues),
-      universalMeta,
-    };
-  }
-  return preview;
+
+  return {
+    ...preview,
+    requiresResolution: Boolean(preview.requiresResolution || universalMeta.hasBlockingIssues),
+    universalMeta,
+  };
 }
 
 export function parseLocalDocument(text: string, baby: BabyProfile | null) {

@@ -694,6 +694,10 @@ export function App() {
     };
     const mapUuid = (col: string, legacyId: string) => {
       const k = mapKeyFor(col, legacyId);
+      if (col === 'babies' && babies.some((b) => b.id === legacyId)) {
+        idMap[k] = legacyId;
+        return legacyId;
+      }
       const dstCol = toDstCol(col);
       const existing = findPersistedRecord(dstCol, legacyId, idMap[k]);
       if (existing?.recordId) {
@@ -812,7 +816,7 @@ export function App() {
             head_cm: p.head ?? p.head_cm ?? null,
             title: p.title || '',
             note: p.note || '',
-            extraPayload: p,
+            extraPayload: { ...p, legacy_id: item.legacyId },
             payload: p,
           },
           idempotencyKey: item.idempotencyKey || `imp-${dstCol}-${activeNamespace}-${item.legacyId}`,

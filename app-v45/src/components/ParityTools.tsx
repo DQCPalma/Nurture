@@ -14,7 +14,9 @@ import {
   extractTextFromLocalFile,
   parseLocalDocument,
   previewLegacyBackupImport,
+  readImportSourceFiles,
   searchKnowledge,
+  type ImportSourceFile,
 } from '../lib/parityBridge';
 
 interface ParityToolsProps {
@@ -60,7 +62,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
   const [reportDays, setReportDays] = useState<number | null>(14);
   const [vaultPass, setVaultPass] = useState('');
   const [importPass, setImportPass] = useState('');
-  const [importText, setImportText] = useState('');
+  const [importFiles, setImportFiles] = useState<ImportSourceFile[]>([]);
   const [importFileNames, setImportFileNames] = useState<string[]>([]);
   const [importSourceHash, setImportSourceHash] = useState('');
   const [explicitBabyMapping, setExplicitBabyMapping] = useState<Record<string, string>>({});
@@ -89,7 +91,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
     setAuthorizeImport(false);
     setImportPreview(null);
     setExplicitBabyMapping({});
-  }, [activeBaby?.id]);
+  }, [activeBaby?.id, isCloudSignedIn]);
   const [docText, setDocText] = useState('');
   const [docEngine, setDocEngine] = useState('');
   const [docBusy, setDocBusy] = useState(false);
@@ -125,9 +127,17 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
 
   async function runPreviewWithResolutions(nextRes = resolutionState, nextBabyMap = explicitBabyMapping) {
     try {
-      const prev = await previewLegacyBackupImport(importText, importPass, nextRes, activeBaby, records, nextBabyMap);
+      const prev = await previewLegacyBackupImport(importFiles, importPass, nextRes, activeBaby, records, nextBabyMap, {
+        accountId: isCloudSignedIn ? 'cloud' : 'local',
+        familyId: activeBaby?.id || null,
+      });
       setAuthorizeImport(false);
-      setImportPreview({ ...prev, sourceHash: importSourceHash, targetBabyId: activeBaby?.id || null });
+      setImportPreview({
+        ...prev,
+        sourceHash: importSourceHash,
+        targetBabyId: activeBaby?.id || null,
+        targetMode: isCloudSignedIn ? 'cloud' : 'local',
+      });
       const uIssues = (prev.universalMeta?.invalidRows?.length || 0) + (prev.universalMeta?.unresolvedBabies?.length || 0) + (prev.universalMeta?.reconciliation?.conflicts?.length || 0);
       setToolMsg(
         t('parity_preview_counts', { babies: prev.counts.babies, records: prev.counts.totalRecords, issues: prev.blockingIssues.length + uIssues })
@@ -144,12 +154,17 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
   ) {
     const next = { ...resolutionState, [bucket]: { ...resolutionState[bucket], [key]: value } };
     setResolutionState(next);
-    if (importText) await runPreviewWithResolutions(next);
+    if (importFiles.length > 0) await runPreviewWithResolutions(next);
   }
 
   async function handleExecuteImport() {
     if (!importPreview || !authorizeImport || importPreview.requiresResolution) return;
-    if (importPreview.sourceHash !== importSourceHash || importPreview.targetBabyId !== (activeBaby?.id || null)) {
+    const currentMode = isCloudSignedIn ? 'cloud' : 'local';
+    if (
+      importPreview.sourceHash !== importSourceHash ||
+      importPreview.targetBabyId !== (activeBaby?.id || null) ||
+      importPreview.targetMode !== currentMode
+    ) {
       setAuthorizeImport(false);
       setToolMsg('Source or destination changed; re-run preview before importing.');
       return;
@@ -160,7 +175,9 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
       setImportPreview(null);
       setAuthorizeImport(false);
       setResolutionState({ timezoneMap: {}, rekeyIds: {}, reassignOrphanBaby: {}, correctedTimestamps: {}, babyNameDecisions: {} });
-      setImportText('');
+      setImportFiles([]);
+      setImportFileNames([]);
+      setImportSourceHash('');
       onToast(t('parity_import_success', { imported: report.importedCount, resumed: report.skippedResumedCount }));
     } else {
       onToast(t('parity_import_partial', { errors: report?.failedCount || 0 }));
@@ -242,15 +259,10 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             onChange={async (e) => {
               const files = Array.from(e.target.files || []);
               if (files.length) {
-                const texts = await Promise.all(files.map((f) => f.text()));
-                const combined = texts[0] || '';
-                const names = files.map((f) => f.name);
-                let h = 2166136261;
-                const sig = names.join('|') + '::' + texts.join('\n---\n');
-                for (let i = 0; i < sig.length; i++) { h ^= sig.charCodeAt(i); h = Math.imul(h, 16777619); }
-                setImportFileNames(names);
-                setImportSourceHash((h >>> 0).toString(16).padStart(8, '0'));
-                setImportText(combined);
+                const { sources, batchHash } = await readImportSourceFiles(files);
+                setImportFiles(sources);
+                setImportFileNames(sources.map((s) => s.name));
+                setImportSourceHash(batchHash);
                 setExplicitBabyMapping({});
                 setResolutionState({ timezoneMap: {}, rekeyIds: {}, reassignOrphanBaby: {}, correctedTimestamps: {}, babyNameDecisions: {} });
                 setAuthorizeImport(false);
@@ -260,7 +272,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
           />
           {importFileNames.length > 0 && (
             <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-              {importFileNames.join(', ')} · hash <code>{importSourceHash}</code>
+              {importFileNames.join(', ')} · SHA-256 <code>{importSourceHash.slice(0, 12)}</code>
             </p>
           )}
           <input
@@ -272,7 +284,7 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
             style={{ marginTop: 6 }}
           />
           <div className="row" style={{ marginTop: 8 }}>
-            <button type="button" className="btn" disabled={!importText} onClick={() => runPreviewWithResolutions(resolutionState)}>
+            <button type="button" className="btn" disabled={importFiles.length === 0} onClick={() => runPreviewWithResolutions(resolutionState)}>
               {t('parity_import_preview')}
             </button>
           </div>
@@ -287,6 +299,20 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
                   <p className="muted" style={{ margin: '0 0 4px' }}>
                     Format: <b>{importPreview.universalMeta.sourceFormat}</b> · Duplicates excluded: <b>{(importPreview.universalMeta.reconciliation?.skippedDuplicates?.entries || 0) + (importPreview.universalMeta.reconciliation?.skippedDuplicates?.measures || 0) + (importPreview.universalMeta.reconciliation?.skippedDuplicates?.appointments || 0)}</b> · Conflicts: <b>{importPreview.universalMeta.reconciliation?.conflicts?.length || 0}</b> · Invalid rows: <b>{importPreview.universalMeta.invalidRows?.length || 0}</b>
                   </p>
+                  {Array.isArray(importPreview.universalMeta.perFileSummaries) && importPreview.universalMeta.perFileSummaries.length > 0 && (
+                    <ul className="timeline" data-testid="per-file-summary" style={{ margin: '6px 0' }}>
+                      {importPreview.universalMeta.perFileSummaries.map((pf: any) => (
+                        <li key={`${pf.name}-${pf.sha256}`} className="timeline-item" style={{ background: 'var(--surface)', fontSize: 12 }}>
+                          <span>
+                            <b>{pf.name}</b> ({pf.format}) · <code>{String(pf.sha256).slice(0, 8)}</code>
+                            {pf.isReferenceOnly
+                              ? ' · reference only'
+                              : ` · +${pf.entries + pf.measures + pf.appointments + pf.observations} records, ${pf.rejectedRows} rejected, ${pf.conflicts} conflicts`}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {(importPreview.universalMeta.unresolvedBabies || []).map((sb: any) => (
                     <div key={sb.name} className="row" style={{ gap: 8, marginTop: 6, alignItems: 'center' }}>
                       <span>Map source baby <b>{sb.name}</b> →</span>

@@ -123,7 +123,7 @@
 
   function detectCsvKind(headers) {
     const h = headers.map(normHeader);
-    if (h.includes('tomas') && h.some((x) => x.includes('leite')) && !h.includes('tipo')) {
+    if (h.some((x) => x.includes('tomas')) && h.some((x) => x.includes('leite')) && !h.includes('tipo')) {
       return 'daily_summary_unsupported';
     }
     // Exact V4.3.11 Detailed records: Bebé;Data;Hora;Dia;Idade (dias);Tipo;Descrição;Método;Quantidade (ml);Duração (min);Xixi;Cocó;Cor;Consistência;Temperatura (°C);Nota;Origem
@@ -384,7 +384,7 @@
   function entriesEqual(a, b) {
     return (
       a.baby === b.baby &&
-      a.at === b.at &&
+      (a.at === b.at || (a.legacy_id && a.legacy_id === b.id) || (a.recorded_at_raw && a.recorded_at_raw === b.at)) &&
       a.type === b.type &&
       (a.method || '') === (b.method || '') &&
       (a.ml ?? null) === (b.ml ?? null) &&
@@ -434,7 +434,11 @@
     const addedItems = { entries: [], measures: [], appointments: [], observations: [] };
     function mergeCollection(key, keyFn, exactEqFn) {
       const out = [...(existing[key] || [])];
-      const byId = new Map(out.map((x) => [x.id, x]));
+      const byId = new Map();
+      for (const x of out) {
+        if (x.id) byId.set(x.id, x);
+        if (x.legacy_id) byId.set(x.legacy_id, x);
+      }
       const bySlot = new Map(out.map((x) => [keyFn(x), x]));
       for (const item of inc[key] || []) {
         if (!item.baby) {
