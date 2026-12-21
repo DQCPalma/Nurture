@@ -36,6 +36,7 @@ const H: Record<string, [string, string, string]> = {
   just_now: ['agora mesmo', 'just now', 'ahora mismo'], ago: ['há', '', 'hace'], ago_suffix: ['', ' ago', ''],
   formula: ['Fórmula', 'Formula', 'Fórmula'], expressed: ['Leite materno (biberão)', 'Expressed milk (bottle)', 'Leche materna (biberón)'],
   breast: ['Peito', 'Breast', 'Pecho'], mixed: ['Misto', 'Mixed', 'Mixta'], feed: ['Toma', 'Feed', 'Toma'],
+  type_not_recorded: ['Tipo não registado', 'Type not recorded', 'Tipo no registrado'],
   wet: ['Xixi', 'Wet', 'Pipí'], dirty: ['Cocó', 'Dirty', 'Caca'], both: ['Xixi e cocó', 'Wet and dirty', 'Pipí y caca'], not_recorded: ['Não registado', 'Not recorded', 'No registrado'],
   no_volume: ['Sem volume', 'No volume', 'Sin volumen'], diaper: ['Fralda', 'Diaper', 'Pañal'], sleep: ['Sono', 'Sleep', 'Sueño'],
   no_duration: ['Duração não registada', 'Duration not recorded', 'Duración no registrada'], growth: ['Crescimento', 'Growth', 'Crecimiento'],
@@ -142,7 +143,7 @@ export function methodLabel(method?: FeedMethod | string): string {
     case 'expressed': return h('expressed');
     case 'breast': return h('breast');
     case 'mixed': return h('mixed');
-    default: return h('feed');
+    default: return h('type_not_recorded');
   }
 }
 

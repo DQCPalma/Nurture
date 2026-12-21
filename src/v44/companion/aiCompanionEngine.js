@@ -116,6 +116,9 @@
     'sono', 'dormiu', 'sesta', 'sestas', 'peso', 'comprimento', 'altura', 'crescimento', 'consulta', 'consultas',
     'cuidador', 'outro', 'outra', 'registou', 'registos', 'registo', 'passagem', 'turno', 'bebe', 'meu', 'minha',
     'hoje', 'ontem', 'anteontem', 'dia', 'dias', 'hora', 'horas', 'ultimo', 'ultima', 'ultimos', 'ultimas', 'proximo', 'proxima', 'semana',
+    'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo', 'feira',
+    'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+    'lunes', 'martes', 'miercoles', 'jueves', 'viernes',
     // ES-ES question / filler / measures / periods
     'cuanto', 'cuanta', 'cuantos', 'cuantas', 'cuando', 'cual', 'cuales', 'fue', 'fueron', 'hizo', 'hubo', 'tiene', 'tuvo',
     'el', 'la', 'los', 'las', 'un', 'una', 'del', 'al', 'en', 'con', 'y', 'para',
@@ -130,6 +133,7 @@
       .replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ')
       .replace(/\b\d{2}\/\d{2}\/\d{4}\b/g, ' ')
       .replace(/\b\d{1,2}\s*(h|d|hours?|horas?|days?|dias?)\b/g, ' $1 ')
+      .replace(/-/g, ' ')
       .replace(/[?¿!¡.,;:()"'’]/g, ' ');
     const tokens = cleaned.split(/\s+/).filter(Boolean);
     if (!tokens.length) return false;
@@ -217,6 +221,27 @@
       const days = Math.max(1, Math.min(90, parseInt(customDays[1], 10)));
       return { kind: days === 7 ? '7day' : 'custom_days', days, fromMs: nowMs - days * 86400000, toMs: nowMs, label: `${days}d` };
     }
+    // Weekday names (resolved to the most recent past occurrence in tz)
+    const WEEKDAYS = [
+      [/\b(sunday|domingo)\b/i, 0],
+      [/\b(monday|segunda(?:-feira)?|lunes)\b/i, 1],
+      [/\b(tuesday|ter[cç]a(?:-feira)?|martes)\b/i, 2],
+      [/\b(wednesday|quarta(?:-feira)?|mi[eé]rcoles)\b/i, 3],
+      [/\b(thursday|quinta(?:-feira)?|jueves)\b/i, 4],
+      [/\b(friday|sexta(?:-feira)?|viernes)\b/i, 5],
+      [/\b(saturday|s[aá]bado)\b/i, 6],
+    ];
+    for (const [re, targetDow] of WEEKDAYS) {
+      if (re.test(lower)) {
+        const [y, m, d] = todayKey.split('-').map(Number);
+        const curDow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+        let diff = (curDow - targetDow + 7) % 7;
+        if (diff === 0) diff = 7;
+        const resolved = shiftDayKey(todayKey, -diff);
+        return { kind: 'specific_date', dateKey: resolved, label: resolved };
+      }
+    }
+
     if (/\b(anteontem|anteayer|day\s+before\s+yesterday)\b/i.test(lower)) {
       const key = shiftDayKey(todayKey, -2);
       return { kind: 'day_before_yesterday', dateKey: key, label: key };
@@ -506,8 +531,8 @@
     }
 
     const lower = q.toLowerCase();
-    // Behavioral "why" questions (e.g. "Porque é que o bebé não quer mamar?") or non-baby questions ("A mamã dormiu bem?")
-    if (/^\s*(porque|por\s+qu[eé]|why)\b/i.test(lower) || /(^|[^a-zà-ú])(mam[aã]|m[aã]e|mom|mother|pap[aá]|pai|dad|father)(?![a-zà-ú])/i.test(lower)) {
+    // Behavioral "why" questions, negated statements ("No hizo caca hoy", "Não fez cocó"), or non-baby questions
+    if (/^\s*(porque|por\s+qu[eé]|why|no\s+|n[aã]o\s+|not\s+|didn'?t\s+|hasn'?t\s+|never\s+|nunca\s+)/i.test(lower) || /(^|[^a-zà-ú])(mam[aã]|m[aã]e|mom|mother|pap[aá]|pai|dad|father)(?![a-zà-ú])/i.test(lower)) {
       return { status: 'unsupported', intent: 'unsupported', locale: loc, babyId, answer: MSG.unsupported, sources: [], recordRefs: [], meta: ENGINE_META };
     }
 
@@ -557,11 +582,11 @@
     // 3b. Route explicit summary questions ("resumir as últimas 24 horas", "falar na próxima consulta") to generateSummary
     if (/(resumir|resumo|summar)/i.test(lower) && /24\s*h|24\s*hora/i.test(lower)) {
       const sum = generateSummary('24h', context);
-      return { status: 'grounded', intent: 'summary_24h', period: { kind: 'rolling24h' }, locale: loc, babyId, answer: `${sum.text} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
+      return { status: 'grounded', intent: 'summary_24h', period: { kind: 'rolling24h' }, locale: loc, babyId, answer: `${sum.title}: ${sum.body} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
     }
     if (/(falar|discuss|ask|pergunt).*(consult|appoint|cita|pediatr)/i.test(lower)) {
       const sum = generateSummary('pediatricAppointment', context);
-      return { status: 'grounded', intent: 'summary_appointment', period: { kind: 'upcoming' }, locale: loc, babyId, answer: `${sum.text} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
+      return { status: 'grounded', intent: 'summary_appointment', period: { kind: 'upcoming' }, locale: loc, babyId, answer: `${sum.title}: ${sum.body} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
     }
 
     // 4. Vaccination intent (never hijacked by appointments; honestly states unverified)

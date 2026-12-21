@@ -225,9 +225,22 @@
     const obsMap = extractMilestoneObservations(cfg.records || [], baby && baby.id);
     const stages = [2, 4, 6, 9, 12, 18, 24];
     let recommendedStage = 2;
-    if (ageDays !== null) {
-      const ageMonths = ageDays / 30.4375;
-      recommendedStage = stages.reduce((best, st) => (Math.abs(st - ageMonths) < Math.abs(best - ageMonths) ? st : best), stages[0]);
+    if (baby && (baby.birth || baby.birthDate) && !usesCorrectedAge) {
+      const bStr = String(baby.birth || baby.birthDate).slice(0, 10);
+      const bmMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(bStr);
+      if (bmMatch) {
+        const nowD = cfg.now instanceof Date ? cfg.now : new Date(cfg.now || Date.now());
+        const by = Number(bmMatch[1]), bm = Number(bmMatch[2]) - 1, bd = Number(bmMatch[3]);
+        const ny = nowD.getUTCFullYear(), nm = nowD.getUTCMonth(), nd = nowD.getUTCDate();
+        let calMonths = (ny - by) * 12 + (nm - bm);
+        const dim = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+        if (nd < Math.min(bd, dim)) calMonths -= 1;
+        calMonths = Math.max(0, calMonths);
+        recommendedStage = stages.reduce((best, st) => (Math.abs(st - calMonths) < Math.abs(best - calMonths) ? st : best), stages[0]);
+      }
+    } else if (ageDays !== null) {
+      const approxMonths = Math.max(0, Math.round(ageDays / 30));
+      recommendedStage = stages.reduce((best, st) => (Math.abs(st - approxMonths) < Math.abs(best - approxMonths) ? st : best), stages[0]);
     }
 
     const items = MILESTONES.map((m) => {

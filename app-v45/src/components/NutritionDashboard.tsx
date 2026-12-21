@@ -19,16 +19,21 @@ interface NutritionDashboardProps {
   onLogFeed: () => void;
 }
 
-function fmtDaysAge(days: number | null, locale: Locale): string {
-  if (days === null || !Number.isFinite(days)) return '—';
-  if (days < 30) {
-    const unit = locale === 'en' ? (days === 1 ? 'day' : 'days') : locale === 'es-ES' ? (days === 1 ? 'día' : 'días') : (days === 1 ? 'dia' : 'dias');
-    return `${days} ${unit}`;
+import { calculateCalendarAge } from '../lib/nurtureHelpers';
+
+function fmtDaysAge(days: number | null, locale: Locale, birthStr?: string): string {
+  if (birthStr) {
+    const cal = calculateCalendarAge(birthStr);
+    if (cal) {
+      const mUnit = locale === 'en' ? (cal.months === 1 ? 'month' : 'months') : locale === 'es-ES' ? (cal.months === 1 ? 'mes' : 'meses') : (cal.months === 1 ? 'mês' : 'meses');
+      const dUnit = locale === 'en' ? (cal.days === 1 ? 'day' : 'days') : locale === 'es-ES' ? (cal.days === 1 ? 'día' : 'días') : (cal.days === 1 ? 'dia' : 'dias');
+      if (cal.months === 0) return `${cal.days} ${dUnit}`;
+      return cal.days > 0 ? `${cal.months} ${mUnit} ${cal.days} ${dUnit}` : `${cal.months} ${mUnit}`;
+    }
   }
-  const months = Math.floor(days / 30.4375);
-  const rem = Math.floor(days - months * 30.4375);
-  const mUnit = locale === 'en' ? (months === 1 ? 'mo' : 'mo') : 'm';
-  return rem > 0 ? `${months} ${mUnit} ${rem} d` : `${months} ${mUnit}`;
+  if (days === null || !Number.isFinite(days)) return '—';
+  const unit = locale === 'en' ? (days === 1 ? 'day' : 'days') : locale === 'es-ES' ? (days === 1 ? 'día' : 'días') : (days === 1 ? 'dia' : 'dias');
+  return `${days} ${unit}`;
 }
 
 export const NutritionDashboard: React.FC<NutritionDashboardProps> = ({

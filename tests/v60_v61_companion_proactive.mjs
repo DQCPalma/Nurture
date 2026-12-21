@@ -350,7 +350,8 @@ try {
       ['Milk came up green', 'en'],
       ['No wet nappies since yesterday', 'en'],
       ['O bebé caiu da cama enquanto dormia', 'pt-PT'],
-      ['Quanto bebeu na segunda-feira?', 'pt-PT'],
+      ['No hizo caca hoy', 'es-ES'],
+      ['Não fez cocó hoje', 'pt-PT'],
     ];
     for (const [q, loc] of strictGrammarRejections) {
       const r = AI.answerQuestion({ question: q, context: ctx, locale: loc, now });
@@ -359,13 +360,24 @@ try {
       assert.match(r.answer, /112/, `Must include emergency line for "${q}"`);
     }
 
-    // 9. Expanded normal-question coverage without loosening leftover-word rule + other-caregiver insufficient_data
-    assert.equal(AI.answerQuestion({ question: 'Quando comeu pela última vez?', context: ctx, locale: 'pt-PT', now }).intent, 'last_feeding');
-    assert.equal(AI.answerQuestion({ question: 'Quantos cocós fez ontem?', context: ctx, locale: 'pt-PT', now }).intent, 'diaper');
-    assert.equal(AI.answerQuestion({ question: 'How much did she sleep yesterday?', context: ctx, locale: 'en', now }).intent, 'sleep');
-    assert.equal(AI.answerQuestion({ question: '¿Cuántas tomas hubo hoy?', context: ctx, locale: 'es-ES', now }).intent, 'feeding');
-    assert.equal(AI.answerQuestion({ question: 'Podes resumir as últimas 24 horas?', context: ctx, locale: 'pt-PT', now }).intent, 'summary_24h');
-    assert.equal(AI.answerQuestion({ question: 'O que devo falar na próxima consulta?', context: ctx, locale: 'pt-PT', now }).intent, 'summary_appointment');
+    // 9. Expanded normal-question coverage without loosening leftover-word rule + weekday resolution + no undefined/null/NaN
+    const normalChecks = [
+      [AI.answerQuestion({ question: 'Quando comeu pela última vez?', context: ctx, locale: 'pt-PT', now }), 'last_feeding'],
+      [AI.answerQuestion({ question: 'Quantos cocós fez ontem?', context: ctx, locale: 'pt-PT', now }), 'diaper'],
+      [AI.answerQuestion({ question: 'How much did she sleep yesterday?', context: ctx, locale: 'en', now }), 'sleep'],
+      [AI.answerQuestion({ question: '¿Cuántas tomas hubo hoy?', context: ctx, locale: 'es-ES', now }), 'feeding'],
+      [AI.answerQuestion({ question: 'Podes resumir as últimas 24 horas?', context: ctx, locale: 'pt-PT', now }), 'summary_24h'],
+      [AI.answerQuestion({ question: 'O que devo falar na próxima consulta?', context: ctx, locale: 'pt-PT', now }), 'summary_appointment'],
+      [AI.answerQuestion({ question: 'Quanto bebeu na segunda-feira?', context: ctx, locale: 'pt-PT', now }), 'feeding'],
+    ];
+    for (const [res, expectedIntent] of normalChecks) {
+      assert.equal(res.intent, expectedIntent);
+      assert.ok(typeof res.answer === 'string' && res.answer.trim().length > 0, 'Answer must not be empty');
+      assert.ok(!/\b(undefined|null|NaN)\b|\[object Object\]/.test(res.answer), `Answer contains invalid token: ${res.answer}`);
+    }
+    const monRes = normalChecks[6][0];
+    assert.equal(monRes.period.dateKey, '2026-12-14', 'Weekday segunda-feira before 2026-12-20 must resolve to 2026-12-14');
+    assert.ok(monRes.answer.includes('2026-12-14'), 'Weekday answer must show resolved date');
     const singleCgCtx = AI.buildBabyContext({ baby: babyA, records: [recs[1]], currentCaregiverId: 'c-me', now, timezone: 'Europe/Lisbon' });
     const noOtherCg = AI.answerQuestion({ question: 'O que registou o outro cuidador?', context: singleCgCtx, locale: 'pt-PT', now });
     assert.equal(noOtherCg.status, 'insufficient_data', 'No other caregiver records must return insufficient_data');

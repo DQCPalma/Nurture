@@ -166,12 +166,21 @@
       });
     }
 
-    // 6. Vaccination & 7. Milestone reference reminders based on baby age (months)
+    // 6. Vaccination & 7. Milestone reference reminders based on exact calendar age (months)
     const birthRaw = baby?.birth || baby?.birthDate;
-    const birthMs = birthRaw ? Date.parse(birthRaw) : NaN;
-    if (Number.isFinite(birthMs)) {
-      const ageMonths = Math.floor((nowMs - birthMs) / (30.4375 * 86400000));
-      if (VACCINATION_REF.checkpointsMonths.includes(ageMonths)) {
+    if (birthRaw) {
+      const bStr = String(birthRaw).slice(0, 10);
+      const bmMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(bStr);
+      let ageMonths = null;
+      if (bmMatch) {
+        const by = Number(bmMatch[1]), bm = Number(bmMatch[2]) - 1, bd = Number(bmMatch[3]);
+        const ny = nowDate.getUTCFullYear(), nm = nowDate.getUTCMonth(), nd = nowDate.getUTCDate();
+        let mDiff = (ny - by) * 12 + (nm - bm);
+        const dim = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+        if (nd < Math.min(bd, dim)) mDiff -= 1;
+        ageMonths = Math.max(0, mDiff);
+      }
+      if (ageMonths !== null && VACCINATION_REF.checkpointsMonths.includes(ageMonths)) {
         pushSignal({
           dedupKey: `vaccination:${babyId}:${ageMonths}m`,
           kind: 'vaccination_schedule',
