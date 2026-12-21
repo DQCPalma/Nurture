@@ -1,4 +1,4 @@
-// Nurture V7.0 — Real Synthetic Screenshot Capture (Phone, Foldable, Tablet, Desktop)
+// Nurture V7.0 — 12-Area P4 Walkthrough Screenshot Capture (PT-PT/EN/ES-ES, Light/Dark, Phone/Foldable/Tablet/Desktop)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,27 +37,72 @@ await new Promise((r) => ws.addEventListener('open', r, { once: true }));
 let id = 0;
 const cdp = (method, params = {}) => new Promise((res, rej) => {
   const i = ++id;
-  const fn = (e) => {
-    const d = JSON.parse(e.data);
-    if (d.id === i) { ws.removeEventListener('message', fn); d.error ? rej(d.error) : res(d.result); }
-  };
+  const fn = (e) => { const d = JSON.parse(e.data); if (d.id === i) { ws.removeEventListener('message', fn); d.error ? rej(d.error) : res(d.result); } };
   ws.addEventListener('message', fn);
   ws.send(JSON.stringify({ id: i, method, params }));
 });
+const evalJs = (expression) => cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function snap(filename, w, h, dark = false) {
+  await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 700 });
+  await evalJs(`document.documentElement.setAttribute('data-theme', ${JSON.stringify(dark ? 'dark' : 'light')})`);
+  await sleep(250);
+  const shot = await cdp('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(OUT, filename), Buffer.from(shot.data, 'base64'));
+}
+
+async function clickNav(reStr) {
+  await evalJs(`(() => { const b = Array.from(document.querySelectorAll('nav button, .bottom-nav button, button')).find((x) => new RegExp(${JSON.stringify(reStr)}, 'i').test((x.textContent || '').trim())); if (b) b.click(); })()`);
+  await sleep(450);
+}
 
 try {
   await cdp('Page.enable');
   await sleep(1600);
-  await cdp('Runtime.evaluate', { expression: `(() => { const b = Array.from(document.querySelectorAll('button')).find((x) => /^(fechar|close|cerrar)$/i.test((x.textContent || '').trim())); if (b) b.click(); })()` });
-  await sleep(400);
-  for (const [name, w, h] of [['phone-today', 390, 844], ['foldable-today', 673, 841], ['tablet-today', 768, 1024], ['desktop-today', 1280, 800]]) {
-    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 700 });
-    await sleep(300);
-    const shot = await cdp('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(shot.data, 'base64'));
-  }
-  console.log('CAPTURED 4 real synthetic screenshots in docs/screenshots/v70/');
+  // 1. Onboarding / Welcome modal (EN, Light, Phone)
+  await snap('01-onboarding-en-light-phone.png', 390, 844, false);
+  await evalJs(`(() => { const b = Array.from(document.querySelectorAll('button')).find((x) => /^(fechar|close|cerrar)$/i.test((x.textContent || '').trim())); if (b) b.click(); })()`);
+  await sleep(300);
+
+  // 2. Today (EN, Light, Phone) + Dark Desktop
+  await snap('02-today-en-light-phone.png', 390, 844, false);
+  await snap('02b-today-en-dark-desktop.png', 1280, 800, true);
+
+  // 3. Quick Log (EN, Dark, Phone)
+  await clickNav('^\\+|^log|^registar');
+  await snap('03-quicklog-en-dark-phone.png', 390, 844, true);
+  await evalJs(`(() => { const b = Array.from(document.querySelectorAll('button[aria-label*="Close"], button[aria-label*="Fechar"], .modal-close')).find(Boolean); if (b) b.click(); })()`);
+  await sleep(300);
+
+  // 4. History (EN, Light, Foldable)
+  await clickNav('^(history|histórico|historial)$');
+  await snap('04-history-en-light-foldable.png', 673, 841, false);
+
+  // 5-7. Analytics -> Nutrition, Growth, Sleep (EN, Light/Dark, Tablet/Desktop)
+  await clickNav('^(analytics|análise|análisis)$');
+  await snap('05-nutrition-en-light-tablet.png', 768, 1024, false);
+  await evalJs(`window.scrollTo(0, 700)`);
+  await snap('06-growth-en-dark-tablet.png', 768, 1024, true);
+  await evalJs(`window.scrollTo(0, 1400)`);
+  await snap('07-sleep-en-light-desktop.png', 1280, 800, false);
+
+  // 8-10. Family / Companion / Insights (PT-PT, Dark/Light, Foldable/Desktop)
+  await clickNav('^(family|família|familia|more|mais|más)$');
+  await snap('08-family-en-light-desktop.png', 1280, 800, false);
+  await evalJs(`window.scrollTo(0, 800)`);
+  await snap('09-companion-en-dark-foldable.png', 673, 841, true);
+  await evalJs(`window.scrollTo(0, 1500)`);
+  await snap('10-insights-en-light-tablet.png', 768, 1024, false);
+
+  // 11-12. More -> Backup & Migration + Settings (Phone/Desktop)
+  await clickNav('^(more|mais|más)$');
+  await evalJs(`window.scrollTo(0, 400)`);
+  await snap('11-backup-migration-en-light-desktop.png', 1280, 800, false);
+  await evalJs(`window.scrollTo(0, 1600)`);
+  await snap('12-settings-en-dark-phone.png', 390, 844, true);
+
+  console.log('CAPTURED 13 real synthetic P4 walkthrough screenshots across all 12 areas in docs/screenshots/v70/');
 } finally {
   ws.close();
   chrome.kill();

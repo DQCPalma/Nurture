@@ -44,6 +44,7 @@ const H: Record<string, [string, string, string]> = {
   appointment: ['Consulta', 'Appointment', 'Cita'], scheduled: ['Agendamento', 'Scheduled', 'Programada'], observation: ['Observação', 'Observation', 'Observación'],
   handover: ['Passagem', 'Handover', 'Relevo'], handover_ack: ['Passagem lida', 'Handover read', 'Relevo leído'], task: ['Tarefa', 'Task', 'Tarea'], milestone: ['Marco observado', 'Milestone observed', 'Hito observado'],
   solid_food: ['Alimentação sólida', 'Solid food', 'Alimentación sólida'], memory: ['Memória', 'Memory', 'Recuerdo'],
+  demo_mom: ['Mãe (Demo)', 'Mother (Demo)', 'Madre (Demo)'], demo_dad: ['Pai (Demo)', 'Father (Demo)', 'Padre (Demo)'],
   sync_conflict: ['Alteração em conflito · rever', 'Conflicting change · review', 'Cambio en conflicto · revisar'],
   sync_syncing: ['A sincronizar…', 'Syncing…', 'Sincronizando…'], offline: ['Sem ligação', 'Offline', 'Sin conexión'],
   to_send: ['por enviar', 'to send', 'por enviar'], saved_locally: ['guardado localmente', 'saved locally', 'guardado localmente'],
@@ -294,7 +295,7 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
         ml: slot.ml !== null ? slot.ml + jitter : null,
         minutes: slot.minutes,
         diaper: slot.hr % 6 === 0 ? 'both' : 'wet',
-        caregiver: slot.method === 'formula' ? 'Pai (Demo)' : 'Mãe (Demo)',
+        caregiver: slot.method === 'formula' ? h('demo_dad') : h('demo_mom'),
         note: '',
       });
     }
@@ -315,7 +316,7 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
           type: 'sleep',
           at: st.toISOString(),
           minutes: ss.dur,
-          caregiver: 'Mãe (Demo)',
+          caregiver: h('demo_mom'),
         });
       }
     }

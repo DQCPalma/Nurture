@@ -378,6 +378,8 @@ try {
     const monRes = normalChecks[6][0];
     assert.equal(monRes.period.dateKey, '2026-12-14', 'Weekday segunda-feira before 2026-12-20 must resolve to 2026-12-14');
     assert.ok(monRes.answer.includes('2026-12-14'), 'Weekday answer must show resolved date');
+    assert.match(normalChecks[4][0].answer, /Resumo 24h/, 'PT 24h summary must be localized in Portuguese');
+    assert.match(normalChecks[5][0].answer, /Resumo para consulta de pediatria/, 'PT pediatric appointment brief must be localized in Portuguese');
     const singleCgCtx = AI.buildBabyContext({ baby: babyA, records: [recs[1]], currentCaregiverId: 'c-me', now, timezone: 'Europe/Lisbon' });
     const noOtherCg = AI.answerQuestion({ question: 'O que registou o outro cuidador?', context: singleCgCtx, locale: 'pt-PT', now });
     assert.equal(noOtherCg.status, 'insufficient_data', 'No other caregiver records must return insufficient_data');

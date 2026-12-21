@@ -169,13 +169,20 @@ await test('P0 Multi-format batch (.fcbackup, .vault.csv, legacy JSON, CSV), wro
   const vaultCsvText = FCVault.wrapRecoveryCsv ? FCVault.wrapRecoveryCsv(sealed) : `NURTURE_ENCRYPTED_BACKUP_CSV_V1\n${fcbackupText}`;
   const legacyJsonText = JSON.stringify(fullState);
 
-  // 1. Valid .fcbackup, .vault.csv, and legacy JSON all parse cleanly
+  // 1. Valid .fcbackup, real wrapped .vault.csv, legacy JSON, and CSV all parse and reconcile in ONE batch
   const pFc = await U.parseUniversalSource(fcbackupText, { password: pass, vault: FCVault });
   assert.equal(pFc.state.entries.length, 1);
-  const pVc = await U.parseUniversalSource(fcbackupText, { password: pass, vault: FCVault, fileName: 'synthetic.vault.csv' });
+  const pVc = await U.parseUniversalSource(vaultCsvText, { password: pass, vault: FCVault, fileName: 'synthetic.vault.csv' });
   assert.equal(pVc.state.entries.length, 1);
   const pJson = await U.parseUniversalSource(legacyJsonText, {});
   assert.equal(pJson.state.entries.length, 1);
+  const csvBatch = '\uFEFFBebé;Data;Hora;Dia;Idade (dias);Tipo;Descrição;Método;Quantidade (ml);Duração (min);Xixi;Cocó;Cor;Consistência;Temperatura (°C);Nota;Origem\nSynthetic Baby;2026-12-21;08:00;Seg;203;Alimentação;Leite;Fórmula;130;;Não;Não;;;;Batch CSV feed;local';
+  const pCsv = await U.parseUniversalSource(csvBatch, { babyMapping: { 'Synthetic Baby': 'b1' } });
+  let batchState = { babies: [], entries: [], measures: [], appointments: [], observations: [], sleepTimers: {} };
+  for (const part of [pFc, pVc, pJson, pCsv]) {
+    batchState = U.reconcileStates(batchState, part, { babyMapping: { 'Synthetic Baby': 'b1' }, allowCreateBabies: true }).merged;
+  }
+  assert.equal(batchState.entries.length, 2, 'Single 4-format batch (.fcbackup + .vault.csv + legacy JSON + CSV) must deduplicate the 3 backups and add the CSV feed');
 
   // 2. Wrong password must fail closed
   await assert.rejects(() => U.parseUniversalSource(fcbackupText, { password: 'WrongPassword999!', vault: FCVault }));

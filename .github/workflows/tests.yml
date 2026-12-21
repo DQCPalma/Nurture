@@ -169,7 +169,7 @@ jobs:
           set -euo pipefail
           export CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           "$CHROME_PATH" --version
-          for t in v50_demo v51_nutrition v52_growth_dev v53_family v70_companion_a11y v70_multifile_migration; do
+          for t in v50_demo v51_nutrition v52_growth_dev v53_family v70_companion_a11y v70_multifile_migration v70_encrypted_export; do
             echo "== $t"
             node "tests/browser/${t}_smoke.mjs"
           done

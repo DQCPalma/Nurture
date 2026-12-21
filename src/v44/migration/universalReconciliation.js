@@ -166,10 +166,15 @@
     }
 
     // 1. Encrypted (.fcbackup / .vault.csv) or Legacy JSON
-    if (text.startsWith('{')) {
-      const parsed = JSON.parse(text);
+    let jsonText = text.startsWith('{') ? text : null;
+    if (!jsonText && (text.startsWith('NURTURE_ENCRYPTED_BACKUP_CSV_V1') || text.startsWith('NURTURE_VAULT_CSV_V1'))) {
+      const jsonLine = text.split(/\r?\n/).map((l) => l.trim()).find((l) => l.startsWith('{'));
+      if (jsonLine) jsonText = jsonLine;
+    }
+    if (jsonText) {
+      const parsed = JSON.parse(jsonText);
       if (legacy && legacy.isEncryptedEnvelope(parsed)) {
-        const loaded = await legacy.loadLegacyBackup(text, { password: opts.password, vault: opts.vault });
+        const loaded = await legacy.loadLegacyBackup(jsonText, { password: opts.password, vault: opts.vault });
         const st = loaded.state || loaded;
         return {
           sourceFormat: opts.fileName && /\.vault\.csv$/i.test(opts.fileName) ? 'encrypted_vault_csv' : 'encrypted_fcbackup',

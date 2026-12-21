@@ -581,11 +581,11 @@
 
     // 3b. Route explicit summary questions ("resumir as últimas 24 horas", "falar na próxima consulta") to generateSummary
     if (/(resumir|resumo|summar)/i.test(lower) && /24\s*h|24\s*hora/i.test(lower)) {
-      const sum = generateSummary('24h', context);
+      const sum = generateSummary('24h', context, loc);
       return { status: 'grounded', intent: 'summary_24h', period: { kind: 'rolling24h' }, locale: loc, babyId, answer: `${sum.headline} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
     }
     if (/(falar|discuss|ask|pergunt).*(consult|appoint|cita|pediatr)/i.test(lower)) {
-      const sum = generateSummary('pediatricAppointment', context);
+      const sum = generateSummary('pediatricAppointment', context, loc);
       return { status: 'grounded', intent: 'summary_appointment', period: { kind: 'upcoming' }, locale: loc, babyId, answer: `${sum.headline} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
     }
 
@@ -787,7 +787,8 @@
     };
   }
 
-  function generateSummary(kind, context) {
+  function generateSummary(kind, context, locale = 'en') {
+    const loc = normLocale(locale);
     const f = context?.facts || {};
     const t = context?.trends || {};
     const obs = context?.observations || [];
@@ -820,9 +821,14 @@
       };
     }
     if (kind === '24h') {
+      const headline = loc === 'pt-PT'
+        ? `Resumo 24h de ${name}: ${f.feeds24Count || 0} toma(s) (${f.totalMl24 || 0} ml medidos), ${f.totalSleepMin24 || 0} min de sono, ${f.diaper24Count || 0} fralda(s).`
+        : loc === 'es-ES'
+          ? `Resumen 24h de ${name}: ${f.feeds24Count || 0} toma(s) (${f.totalMl24 || 0} ml medidos), ${f.totalSleepMin24 || 0} min de sueño, ${f.diaper24Count || 0} pañal(es).`
+          : `24h summary for ${name}: ${f.feeds24Count || 0} feeds (${f.totalMl24 || 0} ml measured), ${f.totalSleepMin24 || 0} min sleep, ${f.diaper24Count || 0} diapers.`;
       return {
         ...base,
-        headline: `24h summary for ${name}: ${f.feeds24Count || 0} feeds (${f.totalMl24 || 0} ml measured), ${f.totalSleepMin24 || 0} min sleep, ${f.diaper24Count || 0} diapers.`,
+        headline,
         sections: { feeds24Count: f.feeds24Count || 0, totalMl24: f.totalMl24 || 0, totalSleepMin24: f.totalSleepMin24 || 0, wetDiapers24: f.wetDiapers24 || 0, dirtyDiapers24: f.dirtyDiapers24 || 0 },
       };
     }
@@ -850,9 +856,15 @@
       };
     }
     // pediatricAppointment
+    const growthTxt = f.latestGrowth ? `${f.latestGrowth.weight_g ?? '—'}g / ${f.latestGrowth.length_cm ?? '—'}cm` : (loc === 'pt-PT' ? 'não registado' : loc === 'es-ES' ? 'no registrado' : 'not recorded');
+    const pedHeadline = loc === 'pt-PT'
+      ? `Resumo para consulta de pediatria (${name}): último crescimento ${growthTxt}, média 7 dias ${t.avgFeedsPerDay7d || 0} tomas/dia.`
+      : loc === 'es-ES'
+        ? `Resumen para cita de pediatría (${name}): último crecimiento ${growthTxt}, media 7 días ${t.avgFeedsPerDay7d || 0} tomas/día.`
+        : `Pediatric appointment brief for ${name}: latest growth ${growthTxt}, 7-day avg ${t.avgFeedsPerDay7d || 0} feeds/day.`;
     return {
       ...base,
-      headline: `Pediatric appointment brief for ${name}: latest growth ${f.latestGrowth ? `${f.latestGrowth.weight_g ?? '—'}g / ${f.latestGrowth.length_cm ?? '—'}cm` : 'not recorded'}, 7-day avg ${t.avgFeedsPerDay7d || 0} feeds/day.`,
+      headline: pedHeadline,
       sections: {
         latestGrowth: f.latestGrowth,
         avgFeedsPerDay7d: t.avgFeedsPerDay7d || 0,

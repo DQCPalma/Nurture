@@ -348,7 +348,7 @@ export async function previewLegacyBackupImport(
       const perFileSummaries: PerFilePreviewSummary[] = [{
         name: sources[0].name,
         sha256: sources[0].sha256,
-        format: parsedJson.v && parsedJson.ct ? 'fcbackup_encrypted' : 'legacy_json',
+        format: parsedJson.format === 'francisco-encrypted' || (parsedJson.v && parsedJson.ct) ? 'fcbackup_encrypted' : 'legacy_json',
         entries: preview.counts.entries || 0,
         measures: preview.counts.measures || 0,
         appointments: preview.counts.appointments || 0,
