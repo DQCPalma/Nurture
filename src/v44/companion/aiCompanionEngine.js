@@ -582,11 +582,11 @@
     // 3b. Route explicit summary questions ("resumir as últimas 24 horas", "falar na próxima consulta") to generateSummary
     if (/(resumir|resumo|summar)/i.test(lower) && /24\s*h|24\s*hora/i.test(lower)) {
       const sum = generateSummary('24h', context);
-      return { status: 'grounded', intent: 'summary_24h', period: { kind: 'rolling24h' }, locale: loc, babyId, answer: `${sum.title}: ${sum.body} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
+      return { status: 'grounded', intent: 'summary_24h', period: { kind: 'rolling24h' }, locale: loc, babyId, answer: `${sum.headline} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
     }
     if (/(falar|discuss|ask|pergunt).*(consult|appoint|cita|pediatr)/i.test(lower)) {
       const sum = generateSummary('pediatricAppointment', context);
-      return { status: 'grounded', intent: 'summary_appointment', period: { kind: 'upcoming' }, locale: loc, babyId, answer: `${sum.title}: ${sum.body} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
+      return { status: 'grounded', intent: 'summary_appointment', period: { kind: 'upcoming' }, locale: loc, babyId, answer: `${sum.headline} ${EMERGENCY_LINE}`, sources: [], recordRefs: [], meta: ENGINE_META };
     }
 
     // 4. Vaccination intent (never hijacked by appointments; honestly states unverified)
