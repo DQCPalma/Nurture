@@ -125,3 +125,12 @@ declare module '@v44/migration/universalReconciliation.js' {
   const mod: any;
   export default mod;
 }
+
+declare module '@v44/companion/aiCompanionEngine.js' {
+  const mod: any;
+  export default mod;
+}
+declare module '@v44/companion/proactiveEngine.js' {
+  const mod: any;
+  export default mod;
+}

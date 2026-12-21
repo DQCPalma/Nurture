@@ -11,6 +11,7 @@ import { detectLocale, saveLocale, translate, type Locale } from './lib/i18n';
 import { AccountLifecycle, PushControls, VersionCard, WhatsNewDialog } from './components/V50Commercial';
 import { NutritionDashboard } from './components/NutritionDashboard';
 const FamilyHub = React.lazy(() => import('./components/FamilyHub').then((m) => ({ default: m.FamilyHub })));
+const CompanionHub = React.lazy(() => import('./components/CompanionHub').then((m) => ({ default: m.CompanionHub })));
 import RecordMapping from '@v44/sync/recordMapping.js';
 import FamilyEngine from '@v44/family/familyEngine.js';
 // The two large hubs load on first use; the service worker precaches their chunks for offline use.
@@ -1341,6 +1342,9 @@ export function App() {
                 onLog={openQuickLog}
                 onToast={(msg) => showToast(msg)}
               />
+              <div style={{ marginTop: 16 }}>
+                <CompanionHub activeBaby={activeBaby} records={records} />
+              </div>
               </React.Suspense>
             )}
 
