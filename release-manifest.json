@@ -1,0 +1,54 @@
+{
+  "version": "7.0.0-rc.2",
+  "edition": "Unified Edition",
+  "channel": "release-candidate",
+  "schemaCompatibility": {
+    "minMigration": "202612090001",
+    "maxAppliedMigration": "202612100009",
+    "undeployedMigrations": ["202612100010"],
+    "sharedCoordinationInProduction": false
+  },
+  "platforms": {
+    "web": {
+      "status": "ready",
+      "host": "cloudflare-pages",
+      "project": "nurture-beta",
+      "syntheticPreview": "https://preview-v55-synthetic.nurture-beta.pages.dev",
+      "rollbackDeploymentId": "07a8f3ba-650c-4f83-b3a7-47a8d352e06b",
+      "rollbackVersion": "4.9.2"
+    },
+    "android": {
+      "status": "source-ready",
+      "appId": "pt.francisco.babycare",
+      "minNativeVersion": "4.3.9",
+      "legacyRecoveryHotfix": {
+        "version": "4.3.12",
+        "branch": "hotfix/v4312-backup-recovery",
+        "pr": 13,
+        "otaZipSha256": "41a2c9b0992eac29bc12635e195ac249414498af6c1bc110f726285bf4cea14e",
+        "published": false
+      }
+    },
+    "windows": {
+      "status": "source-ready",
+      "packaging": "electron-builder",
+      "updater": "electron-updater"
+    },
+    "ios": {
+      "status": "pwa-interim",
+      "nativeRequirements": ["macOS", "Xcode", "Apple Developer Signing"]
+    }
+  },
+  "infrastructure": {
+    "productionSupabase": "qzzjiwlicwqiszvlwcyu",
+    "stagingSupabase": "pbdzcvbwpjlydufwogik",
+    "stagingPauseReadyForNuma": true,
+    "additionalMonthlyCostEur": 0
+  },
+  "migration": {
+    "engine": "src/v44/migration/universalReconciliation.js",
+    "authoritativeFormats": [".fcbackup", ".vault.csv", "legacy-json"],
+    "supplementalFormats": ["detailed-records-csv", "growth-csv", "appointments-csv"],
+    "rejectedFormats": ["daily-summary-csv"]
+  }
+}

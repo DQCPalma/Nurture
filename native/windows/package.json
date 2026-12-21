@@ -1,21 +1,26 @@
 {
-  "name": "nurture-babycare",
-  "productName": "Nurture",
-  "version": "4.3.11",
+  "name": "nurture-babycare-rc",
+  "productName": "Nurture RC",
+  "version": "7.0.0-rc.2",
   "private": true,
   "main": "main.cjs",
   "scripts": {
     "prepare:web": "node prepare.cjs",
+    "prepare:universal": "node prepare.cjs --universal",
     "start": "npm run prepare:web && electron .",
-    "build:win": "npm run prepare:web && electron-builder --win nsis"
+    "start:universal": "npm run prepare:universal && electron .",
+    "build:win": "npm run prepare:web && electron-builder --win nsis",
+    "build:win:universal": "npm run prepare:universal && electron-builder --win nsis",
+    "build:win:rc": "npm run prepare:universal && electron-builder --win nsis",
+    "build:win:prod": "npm run prepare:universal && electron-builder --win nsis --config electron-builder.prod.json"
   },
   "devDependencies": {
     "electron": "45.6.1",
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "pt.francisco.babycare",
-    "productName": "Nurture",
+    "appId": "pt.francisco.babycare.rc",
+    "productName": "Nurture RC",
     "files": [
       "main.cjs",
       "preload.cjs",
@@ -29,17 +34,11 @@
       "oneClick": false,
       "perMachine": false,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nurture RC"
     },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "DQCPalma",
-        "repo": "Nurture",
-        "releaseType": "prerelease"
-      }
-    ],
-    "artifactName": "Nurture-Setup-${version}.${ext}"
+    "publish": [],
+    "artifactName": "Nurture-RC-Setup-${version}.${ext}"
   },
   "dependencies": {
     "electron-updater": "6.6.2"
