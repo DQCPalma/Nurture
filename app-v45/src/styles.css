@@ -80,6 +80,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .main-area {
   flex: 1;
+  min-width: 0;
   width: 100%;
   max-width: 780px;
   margin: 0 auto;
@@ -222,15 +223,34 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   align-items: flex-start;
   gap: 8px;
   margin-bottom: 16px;
+  min-width: 0;
+}
+.page-head > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 .page-head .row {
   flex-wrap: nowrap;
   gap: 6px;
   flex-shrink: 0;
   align-items: center;
+  max-width: 55%;
+}
+.page-head .badge {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .page-head .page-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .page-title { font-size: 20px; }
+  .page-sub { font-size: 12px; }
+  .page-head .badge { max-width: 88px; font-size: 11px; padding: 3px 7px; }
 }
 .page-title { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
 .page-sub { margin: 2px 0 0; font-size: 13px; color: var(--muted); }

@@ -308,6 +308,19 @@ try {
     assert.equal(AI.answerQuestion({ question: 'Quando foi a última fralda?', context: ctx, locale: 'pt-PT', now }).intent, 'last_diaper');
     const cgAns = AI.answerQuestion({ question: 'O que registou o outro cuidador?', context: ctx, locale: 'pt-PT', now });
     assert.equal(cgAns.intent, 'other_caregiver');
+
+    // 7. Shared FamilyEngine.aggregate sleep clipping (crossing 24h window start) & overlap merging
+    const FamilyEngine = require('../src/v44/family/familyEngine.js');
+    const aggNow = Date.parse('2026-12-21T12:00:00Z');
+    const sleepCrossAndOverlap = [
+      // Started 2h before 24h window, lasted 180 min -> 60 min inside window
+      { id: 's1', type: 'sleep', at: '2026-12-20T10:00:00Z', ms: Date.parse('2026-12-20T10:00:00Z'), minutes: 180 },
+      // Two overlapping sleeps inside window: 02:00-03:00 (60m) and 02:30-03:30 (60m) -> merged 90 min
+      { id: 's2', type: 'sleep', at: '2026-12-21T02:00:00Z', ms: Date.parse('2026-12-21T02:00:00Z'), minutes: 60 },
+      { id: 's3', type: 'sleep', at: '2026-12-21T02:30:00Z', ms: Date.parse('2026-12-21T02:30:00Z'), minutes: 60 },
+    ];
+    const agg = FamilyEngine.aggregate(sleepCrossAndOverlap, aggNow - 24 * 3600000, aggNow, { nowMs: aggNow });
+    assert.equal(agg.sleep.totalMin, 150, `Expected 60m clipped + 90m merged overlap = 150m, got ${agg.sleep.totalMin}`);
     assert.equal(cgAns.calculation.diapers, 2, 'handoverDelta must count combined feed+diaper records');
     assert.equal(cgAns.calculation.unmeasuredFeeds, 1, 'handoverDelta must not treat null ml as 0');
     assert.equal(AI.answerQuestion({ question: 'Quando é a próxima vacina?', context: ctx, locale: 'pt-PT', now }).intent, 'vaccination');

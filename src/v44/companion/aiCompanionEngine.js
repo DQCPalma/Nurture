@@ -796,6 +796,11 @@
     const validKinds = ['morning', 'evening', '24h', '7day', 'weeklyDevelopment', 'caregiverHandover', 'pediatricAppointment'];
     if (!validKinds.includes(kind)) throw new Error(`Unsupported summary kind: ${kind}`);
 
+    const escalationNote = loc === 'pt-PT'
+      ? 'Contacte o pediatra ou SNS 24 (808 24 24 24) / 112 se notar sinais de alarme ou preocupação.'
+      : loc === 'es-ES'
+        ? 'Contacte al pediatra o urgencias (112) si observa señales de alarma o preocupación.'
+        : KNOWLEDGE_BASE[0].escalation;
     const base = {
       kind,
       generatedAt: context?.meta?.generatedAt || new Date().toISOString(),
@@ -803,20 +808,30 @@
       facts: f,
       trends: t,
       observations: obs,
-      escalationNote: KNOWLEDGE_BASE[0].escalation,
+      escalationNote,
     };
 
     if (kind === 'morning') {
+      const headline = loc === 'pt-PT'
+        ? `Resumo da manhã de ${name}: ${f.totalSleepMin24 || 0} min de sono e ${f.feeds24Count || 0} toma(s) nas últimas 24h.`
+        : loc === 'es-ES'
+          ? `Resumen de la mañana de ${name}: ${f.totalSleepMin24 || 0} min de sueño y ${f.feeds24Count || 0} toma(s) en las últimas 24h.`
+          : `Morning check-in for ${name}: ${f.totalSleepMin24 || 0} min sleep and ${f.feeds24Count || 0} feed(s) in the last 24h.`;
       return {
         ...base,
-        headline: `Morning check-in for ${name}: ${f.totalSleepMin24 || 0} min sleep and ${f.feeds24Count || 0} feed(s) in the last 24h.`,
+        headline,
         sections: { overnightSleepMin: f.totalSleepMin24 || 0, wetDiapers24: f.wetDiapers24 || 0, nextAppointments: f.upcomingAppointments || [] },
       };
     }
     if (kind === 'evening') {
+      const headline = loc === 'pt-PT'
+        ? `Resumo de fim do dia de ${name}: ${f.totalMl24 || 0} ml medidos em ${f.feeds24Count || 0} toma(s), ${f.diaper24Count || 0} fralda(s).`
+        : loc === 'es-ES'
+          ? `Resumen de la noche de ${name}: ${f.totalMl24 || 0} ml medidos en ${f.feeds24Count || 0} toma(s), ${f.diaper24Count || 0} pañal(es).`
+          : `Evening wrap-up for ${name}: ${f.totalMl24 || 0} ml measured across ${f.feeds24Count || 0} feed(s), ${f.diaper24Count || 0} diaper(s).`;
       return {
         ...base,
-        headline: `Evening wrap-up for ${name}: ${f.totalMl24 || 0} ml measured across ${f.feeds24Count || 0} feed(s), ${f.diaper24Count || 0} diaper(s).`,
+        headline,
         sections: { totalMl24: f.totalMl24 || 0, diaper24Count: f.diaper24Count || 0, recentNotes: obs.slice(0, 3) },
       };
     }
@@ -833,25 +848,42 @@
       };
     }
     if (kind === '7day') {
+      const headline = loc === 'pt-PT'
+        ? `Tendência 7 dias de ${name}: ${t.feeds7dCount || 0} toma(s) no total (média ${t.avgFeedsPerDay7d || 0}/dia).`
+        : loc === 'es-ES'
+          ? `Tendencia 7 días de ${name}: ${t.feeds7dCount || 0} toma(s) en total (media ${t.avgFeedsPerDay7d || 0}/día).`
+          : `7-day trend for ${name}: ${t.feeds7dCount || 0} total feeds (${t.avgFeedsPerDay7d || 0}/day average).`;
       return {
         ...base,
-        headline: `7-day trend for ${name}: ${t.feeds7dCount || 0} total feeds (${t.avgFeedsPerDay7d || 0}/day average).`,
+        headline,
         sections: { feeds7dCount: t.feeds7dCount || 0, avgFeedsPerDay7d: t.avgFeedsPerDay7d || 0, latestGrowth: f.latestGrowth },
       };
     }
     if (kind === 'weeklyDevelopment') {
+      const headline = loc === 'pt-PT'
+        ? `Desenvolvimento semanal de ${name} (${context?.baby?.ageDays ?? 'idade desconhecida'} dias): ${obs.length} observação(ões) registadas.`
+        : loc === 'es-ES'
+          ? `Desarrollo semanal de ${name} (${context?.baby?.ageDays ?? 'edad desconocida'} días): ${obs.length} observación(es) registradas.`
+          : `Weekly development for ${name} (${context?.baby?.ageDays ?? 'age unknown'} days): ${obs.length} caregiver observation(s) logged.`;
       return {
         ...base,
-        headline: `Weekly development for ${name} (${context?.baby?.ageDays ?? 'age unknown'} days): ${obs.length} caregiver observation(s) logged.`,
+        headline,
         sections: { ageDays: context?.baby?.ageDays ?? null, observations: obs, reference: KNOWLEDGE_BASE[3] },
       };
     }
     if (kind === 'caregiverHandover') {
       const hd = context?.handoverDelta || { fallbackTo24h: true, feeds: f.feeds24Count || 0, ml: f.totalMl24 || 0, sleepMin: f.totalSleepMin24 || 0, diapers: f.diaper24Count || 0, observations: obs.slice(0, 5) };
-      const scopeLabel = hd.fallbackTo24h ? 'last 24h' : `since ${hd.sinceAt} (other caregiver)`;
+      const scopeLabel = hd.fallbackTo24h
+        ? (loc === 'pt-PT' ? 'últimas 24h' : loc === 'es-ES' ? 'últimas 24h' : 'last 24h')
+        : (loc === 'pt-PT' ? `desde ${hd.sinceAt} (outro cuidador)` : loc === 'es-ES' ? `desde ${hd.sinceAt} (otro cuidador)` : `since ${hd.sinceAt} (other caregiver)`);
+      const headline = loc === 'pt-PT'
+        ? `Passagem de turno de ${name} (${scopeLabel}): ${hd.feeds} toma(s) (${hd.ml} ml), ${hd.diapers} fralda(s), ${hd.observations.length} nota(s).`
+        : loc === 'es-ES'
+          ? `Relevo de cuidador de ${name} (${scopeLabel}): ${hd.feeds} toma(s) (${hd.ml} ml), ${hd.diapers} pañal(es), ${hd.observations.length} nota(s).`
+          : `Caregiver handover for ${name} (${scopeLabel}): ${hd.feeds} feed(s) (${hd.ml} ml), ${hd.diapers} diaper(s), ${hd.observations.length} note(s).`;
       return {
         ...base,
-        headline: `Caregiver handover for ${name} (${scopeLabel}): ${hd.feeds} feed(s) (${hd.ml} ml), ${hd.diapers} diaper(s), ${hd.observations.length} note(s).`,
+        headline,
         sections: { whatChanged: hd, whatChanged24h: { feeds: f.feeds24Count || 0, ml: f.totalMl24 || 0, sleepMin: f.totalSleepMin24 || 0, diapers: f.diaper24Count || 0 }, recentObservations: hd.observations, upcomingAppointments: f.upcomingAppointments || [] },
       };
     }

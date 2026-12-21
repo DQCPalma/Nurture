@@ -215,9 +215,22 @@ try {
     return card ? card.innerText : '';
   })()`);
   assert.ok(/Errors 0\s*·\s*OK|Erros 0\s*·\s*OK/i.test(importResult), 'Authorized encrypted re-import must complete with Errors 0 · OK; got: ' + importResult.slice(-250));
-  assert.ok(/(?:Imported|Importados)\s+[1-9]\d*/i.test(importResult), 'Clean-profile re-import must write >0 records (not only skip duplicates); got: ' + importResult.slice(-250));
+  const importedMatch = /(?:Imported|Importados)\s+(\d+)/i.exec(importResult);
+  const importedCount = importedMatch ? Number(importedMatch[1]) : 0;
+  assert.ok(importedCount >= 5, `Clean-profile re-import must write full record set (>=5), got ${importedCount}; text=${importResult.slice(-250)}`);
 
-  console.log('PASS: v70_encrypted_export_smoke (UI AES-256-GCM export -> wrong password visible error -> clean synthetic profile re-import with Imported > 0 and Errors 0 · OK)');
+  // Navigate to History tab and verify imported feed & sleep records are actually rendered in the UI
+  await evalJs(`(() => { const b = Array.from(document.querySelectorAll('nav button, .bottom-nav button, button')).find((x) => /^(history|histórico|historial)$/i.test((x.textContent || '').trim())); if (b) b.click(); })()`);
+  await sleep(600);
+  const historyCheck = await evalJs(`(() => {
+    const txt = document.body.innerText || '';
+    const hasFeed = /\\d+\\s*ml/i.test(txt);
+    const hasSleep = /\\d+\\s*(min|h\\b)/i.test(txt);
+    return { hasFeed, hasSleep };
+  })()`);
+  assert.ok(historyCheck.hasFeed && historyCheck.hasSleep, `Imported records must appear in History with feed ml and sleep duration: ${JSON.stringify(historyCheck)}`);
+
+  console.log(`PASS: v70_encrypted_export_smoke (UI AES-256-GCM export -> wrong password visible error -> clean synthetic profile re-import: ${importedCount} imported, History verified with feed ml & sleep duration, Errors 0 · OK)`);
 } finally {
   ws.close();
   chrome.kill();

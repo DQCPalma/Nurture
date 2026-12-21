@@ -47,8 +47,8 @@ export function CompanionHub({
   );
 
   const summary = useMemo(
-    () => AICompanion.generateSummary(summaryKind, context),
-    [summaryKind, context]
+    () => AICompanion.generateSummary(summaryKind, context, locale),
+    [summaryKind, context, locale]
   );
 
   const proactive = useMemo(
@@ -59,9 +59,10 @@ export function CompanionHub({
         prefs: { quietHoursEnabled: quietEnabled, quietStart: 22, quietEnd: 7 },
         acknowledgedKeys: ackKeys,
         snoozedUntil,
+        locale,
         now: new Date(),
       }),
-    [activeBaby, records, quietEnabled, ackKeys, snoozedUntil]
+    [activeBaby, records, quietEnabled, ackKeys, snoozedUntil, locale]
   );
 
   function handleAsk(e: React.FormEvent) {
@@ -175,7 +176,7 @@ export function CompanionHub({
                   style={{ fontSize: 12, padding: '4px 10px' }}
                   onClick={() => setSnoozedUntil((prev) => ({ ...prev, [sig.dedupKey]: new Date(Date.now() + 3600000).toISOString() }))}
                 >
-                  Snooze 1h
+                  {isPt ? 'Adiar 1h' : isEs ? 'Posponer 1h' : 'Snooze 1h'}
                 </button>
                 <button
                   type="button"
@@ -183,7 +184,7 @@ export function CompanionHub({
                   style={{ fontSize: 12, padding: '4px 10px' }}
                   onClick={() => setAckKeys((prev) => [...prev, sig.dedupKey])}
                 >
-                  Acknowledge
+                  {isPt ? 'Confirmar' : isEs ? 'Confirmar' : 'Acknowledge'}
                 </button>
               </div>
             </div>

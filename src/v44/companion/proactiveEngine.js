@@ -56,7 +56,14 @@
     return h >= quietStart && h < quietEnd;
   }
 
-  function analyzeProactiveSignals({ baby, records = [], prefs = {}, acknowledgedKeys = [], snoozedUntil = {}, now = new Date() } = {}) {
+  function analyzeProactiveSignals({ baby, records = [], prefs = {}, acknowledgedKeys = [], snoozedUntil = {}, locale = 'en', now = new Date() } = {}) {
+    const isPt = String(locale || 'en').toLowerCase().startsWith('pt');
+    const isEs = String(locale || 'en').toLowerCase().startsWith('es');
+    const defaultDisclaimer = isPt
+      ? 'Padrão meramente informativo; não constitui conselho médico, horário clínico nem diagnóstico.'
+      : isEs
+        ? 'Patrón meramente informativo; no constituye consejo médico, horario clínico ni diagnóstico.'
+        : 'Informational pattern only; not medical advice, schedule, or diagnosis.';
     const nowDate = now instanceof Date ? now : new Date(now);
     const nowMs = nowDate.getTime();
     const tz = prefs.timeZone || null;
@@ -84,7 +91,7 @@
         ...sig,
         isMedicalFact: false,
         deliveryChannel,
-        disclaimer: 'Informational pattern only; not medical advice, schedule, or diagnosis.',
+        disclaimer: defaultDisclaimer,
         suppressedByQuietHours: suppressed,
       });
     };
@@ -106,7 +113,11 @@
             dedupKey: `feed-pattern:${babyId}:${feeds[0].at}`,
             kind: 'adaptive_feeding_window',
             priority: 'medium',
-            title: `Typical feeding window approaching (~${avgMin} min average interval; informational pattern, not a medical schedule)`,
+            title: isPt
+              ? `Janela habitual de toma a aproximar-se (~${avgMin} min de intervalo médio; padrão informativo)`
+              : isEs
+                ? `Ventana habitual de toma acercándose (~${avgMin} min de intervalo medio; patrón informativo)`
+                : `Typical feeding window approaching (~${avgMin} min average interval; informational pattern, not a medical schedule)`,
             scheduledAt: new Date(nextExpectedMs).toISOString(),
           });
         }
@@ -121,7 +132,11 @@
         dedupKey: `sleep-pattern:${babyId}:${nowDate.toISOString().slice(0, 10)}`,
         kind: 'sleep_pattern',
         priority: 'low',
-        title: `24h sleep pattern: ${sleeps24.length} session(s) totaling ${totalMin} min`,
+        title: isPt
+          ? `Padrão de sono 24h: ${sleeps24.length} sessão(ões), total ${totalMin} min`
+          : isEs
+            ? `Patrón de sueño 24h: ${sleeps24.length} sesión(es), total ${totalMin} min`
+            : `24h sleep pattern: ${sleeps24.length} session(s) totaling ${totalMin} min`,
         scheduledAt: nowDate.toISOString(),
       });
     }

@@ -157,7 +157,15 @@ export function App() {
   const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
-  const [demoCaregiver, setDemoCaregiver] = useState('Pai (Demo)');
+  const [demoCaregiver, setDemoCaregiver] = useState(() => (locale === 'pt-PT' ? 'Pai (Demo)' : locale === 'es-ES' ? 'Padre (Demo)' : 'Father (Demo)'));
+  useEffect(() => {
+    setDemoCaregiver((prev) => {
+      if (/^(Pai|Father|Padre) \(Demo\)$/.test(prev)) return locale === 'pt-PT' ? 'Pai (Demo)' : locale === 'es-ES' ? 'Padre (Demo)' : 'Father (Demo)';
+      if (/^(Mãe|Mother|Madre) \(Demo\)$/.test(prev)) return locale === 'pt-PT' ? 'Mãe (Demo)' : locale === 'es-ES' ? 'Madre (Demo)' : 'Mother (Demo)';
+      if (/^(Avó|Grandmother|Abuela) \(Demo\)$/.test(prev)) return locale === 'pt-PT' ? 'Avó (Demo)' : locale === 'es-ES' ? 'Abuela (Demo)' : 'Grandmother (Demo)';
+      return prev;
+    });
+  }, [locale]);
   const [toast, setToast] = useState<{ text: string; undoRecord?: CareRecordItem; undoScopeGen?: number; undoNamespace?: string } | null>(null);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [swWaiting, setSwWaiting] = useState<ServiceWorker | null>(null);
@@ -532,7 +540,32 @@ export function App() {
   }), [activeNamespace, demoMode, userId, selectedFamilyId, families, membershipConfirmed]);
 
   const activeBaby = useMemo(() => babies.find((b) => b.id === activeBabyId) || babies[0] || null, [babies, activeBabyId]);
-  const babyRecords = useMemo(() => (activeBaby ? records.filter((r) => r.babyId === activeBaby.id) : []), [records, activeBaby]);
+  const localizeDemoVal = useCallback((v?: string | null) => {
+    if (!demoMode || !v) return v ?? undefined;
+    const dict: Array<[RegExp, string, string, string]> = [
+      [/^(Mãe|Mother|Madre) \(Demo\)$/, 'Mãe (Demo)', 'Mother (Demo)', 'Madre (Demo)'],
+      [/^(Pai|Father|Padre) \(Demo\)$/, 'Pai (Demo)', 'Father (Demo)', 'Padre (Demo)'],
+      [/^(Avó|Grandmother|Abuela) \(Demo\)$/, 'Avó (Demo)', 'Grandmother (Demo)', 'Abuela (Demo)'],
+      [/^(Consulta de rotina|Routine checkup|Revisión de rutina) \(Demo\)$/, 'Consulta de rotina (Demo)', 'Routine checkup (Demo)', 'Revisión de rutina (Demo)'],
+      [/^(O casaco está na cadeira|Jacket is on the chair|La chaqueta está en la silla)/, 'O casaco está na cadeira', 'Jacket is on the chair', 'La chaqueta está en la silla'],
+      [/^(Comprar fraldas|Buy diapers|Comprar pañales)/, 'Comprar fraldas', 'Buy diapers', 'Comprar pañales'],
+    ];
+    for (const [re, pt, en, es] of dict) {
+      if (re.test(v)) return locale === 'pt-PT' ? pt : locale === 'es-ES' ? es : en;
+    }
+    return v;
+  }, [demoMode, locale]);
+
+  const babyRecords = useMemo(() => {
+    const scoped = activeBaby ? records.filter((r) => r.babyId === activeBaby.id) : [];
+    if (!demoMode) return scoped;
+    return scoped.map((r) => ({
+      ...r,
+      createdBy: localizeDemoVal(r.createdBy),
+      title: localizeDemoVal(r.title),
+      note: localizeDemoVal(r.note),
+    }));
+  }, [records, activeBaby, demoMode, localizeDemoVal]);
 
   const todayKey = localDateKey(new Date());
   const todayRecords = useMemo(() => babyRecords.filter((r) => localDateKey(r.at) === todayKey), [babyRecords, todayKey]);
@@ -545,8 +578,10 @@ export function App() {
     const ml = feeds.reduce((s, r) => s + (typeof r.ml === 'number' ? r.ml : 0), 0);
     const hasMl = feeds.some((r) => typeof r.ml === 'number' && r.ml > 0);
     const diapers = todayRecords.filter((r) => r.type === 'diaper' || (r.type === 'feed' && r.diaper && r.diaper !== 'unknown')).length;
-    const h24 = Date.now() - 24 * 3600000;
-    const sleepMin = babyRecords.filter((r) => r.type === 'sleep' && Date.parse(r.at) >= h24 && Date.parse(r.at) <= Date.now()).reduce((s, r) => s + (r.minutes || 0), 0);
+    const nowMs = Date.now();
+    const normForAgg = babyRecords.map((r) => ({ ...r, ms: Date.parse(r.at) })).filter((r) => Number.isFinite(r.ms));
+    const agg24 = FamilyEngine.aggregate(normForAgg, nowMs - 24 * 3600000, nowMs, { nowMs });
+    const sleepMin = agg24?.sleep?.totalMin || 0;
     return { feedCount: feeds.length, ml, hasMl, diapers, sleepMin };
   }, [todayRecords, babyRecords]);
 

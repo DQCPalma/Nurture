@@ -10,7 +10,12 @@ import { formatDecimal, translate, type Locale } from '../lib/i18n';
 type NewRecord = Omit<CareRecordItem, 'id' | 'revision'>;
 type Tab = 'overview' | 'handover' | 'briefing' | 'timeline' | 'tasks' | 'ask';
 const TABS: Tab[] = ['overview', 'handover', 'briefing', 'timeline', 'tasks', 'ask'];
-const DEMO_CAREGIVERS = ['Mãe (Demo)', 'Pai (Demo)', 'Avó (Demo)'];
+const DEMO_CAREGIVERS_BY_LOCALE: Record<string, string[]> = {
+  'pt-PT': ['Mãe (Demo)', 'Pai (Demo)', 'Avó (Demo)'],
+  'es-ES': ['Madre (Demo)', 'Padre (Demo)', 'Abuela (Demo)'],
+  en: ['Mother (Demo)', 'Father (Demo)', 'Grandmother (Demo)'],
+};
+const getDemoCaregivers = (loc: string) => DEMO_CAREGIVERS_BY_LOCALE[loc] || (loc.startsWith('pt') ? DEMO_CAREGIVERS_BY_LOCALE['pt-PT'] : loc.startsWith('es') ? DEMO_CAREGIVERS_BY_LOCALE['es-ES'] : DEMO_CAREGIVERS_BY_LOCALE.en);
 const TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 interface FamilyHubProps {
@@ -211,7 +216,7 @@ export const FamilyHub: React.FC<FamilyHubProps> = (props) => {
           <div className="fh-demo-as">
             <label htmlFor="fh-demo-as">{t('fh_demo_as')}</label>
             <select id="fh-demo-as" data-testid="demo-caregiver" value={demoCaregiver} onChange={(e) => props.onDemoCaregiver(e.target.value)}>
-              {DEMO_CAREGIVERS.map((c) => <option key={c} value={c}>{c}</option>)}
+              {getDemoCaregivers(locale).map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
         )}
