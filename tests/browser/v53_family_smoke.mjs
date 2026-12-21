@@ -139,17 +139,17 @@ try {
   // 2. One caregiver leaves a note; another reads and confirms it
   await open('en', 'light', 1280, 900, false);
   await clickTestId('family-tab-handover');
-  await type('demo-caregiver', 'Mãe (Demo)');
+  await type('demo-caregiver', 'Mother (Demo)');
   await type('handover-note', 'Smoke handover note');
   await sleep(100);
   await clickTestId('save-handover');
   await until(`document.querySelector('[data-testid="handover-list"]')?.innerText.includes('Smoke handover note')`, 'handover note saved');
   const row = `[...document.querySelectorAll('[data-testid="handover-list"] > li')].find((x) => x.innerText.includes('Smoke handover note'))`;
   assert.equal(await js(`!!${row}.querySelector('[data-testid="ack-handover"]')`), false, 'author cannot confirm their own note');
-  await type('demo-caregiver', 'Avó (Demo)');
+  await type('demo-caregiver', 'Grandmother (Demo)');
   await sleep(150);
   await js(`${row}.querySelector('[data-testid="ack-handover"]').click()`);
-  await until(`/Read by: Avó \\(Demo\\)/.test(${row}.innerText)`, 'acknowledgement recorded');
+  await until(`/Read by: Grandmother \\(Demo\\)/.test(${row}.innerText)`, 'acknowledgement recorded');
   console.log('PASS 2: handover note and acknowledgement between two synthetic caregivers');
 
   // 3. Shared task
