@@ -5,6 +5,7 @@ import Persistence from '@v44/persistence/localAdapter.js';
 import IncrementalSync from '@v44/sync/incrementalSync.js';
 import SupabaseCloud from '@v44/cloud/supabaseAdapter.js';
 import LegacyMigration from '@v44/migration/legacyMigration.js';
+import ImportAuth from '@v44/migration/importAuthorization.js';
 import Platform from '@v44/platform/adapters.js';
 import type { BabyProfile, CareRecordItem, ConflictItem, FamilySummary, FeedMethod, NavTab, ThemeMode } from './types';
 import { detectLocale, saveLocale, translate, type Locale } from './lib/i18n';
@@ -671,16 +672,16 @@ export function App() {
     const liveAccountId = userId || 'local-device';
     const liveFamilyId = familyId || 'local-family';
     const liveBabyId = activeBaby?.id || null;
-    const binding = preview?.authorizationBinding;
-    if (
-      !binding ||
-      !binding.sourceHash ||
-      binding.accountId !== liveAccountId ||
-      binding.familyId !== liveFamilyId ||
-      binding.babyId !== liveBabyId ||
-      (preview.sourceHash && binding.sourceHash !== preview.sourceHash)
-    ) {
-      throw new Error('Import authorization refused at persistence: account, family, baby, or source hash mismatch.');
+    const authCheck = await ImportAuth.verifyImportAuthorization(preview?.authorizationBinding, {
+      sources: preview?.rawSources,
+      sourceHash: preview?.sourceHash,
+      accountId: liveAccountId,
+      familyId: liveFamilyId,
+      babyId: liveBabyId,
+      babyMapping: preview?.explicitBabyMapping,
+    });
+    if (!authCheck.ok) {
+      throw new Error(`Import authorization refused at persistence: ${authCheck.reason}`);
     }
     const scope = scopeGenRef.current;
     const checkpointKey = `migration_checkpoint:${activeNamespace}`;

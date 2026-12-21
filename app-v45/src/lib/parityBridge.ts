@@ -6,6 +6,7 @@ import Intelligence from '@www/intelligence.js';
 import Extended from '@www/extended.js';
 import LegacyMigration from '@v44/migration/legacyMigration.js';
 import UniversalMigration from '@v44/migration/universalReconciliation.js';
+import ImportAuth from '@v44/migration/importAuthorization.js';
 import Platform from '@v44/platform/adapters.js';
 import type { BabyProfile, CareRecordItem } from '../types';
 import { localDateKey } from './nurtureHelpers';
@@ -277,44 +278,13 @@ export interface ImportAuthorizationBinding {
   babyMappingHash: string;
 }
 
-export function verifyImportAuthorization(
+export const sha256Hex = (bytes: Uint8Array): Promise<string> => ImportAuth.sha256Hex(bytes);
+export const computeBatchHash = (sources: ImportSourceFile[]): Promise<string> => ImportAuth.computeBatchHash(sources);
+export const hashBabyMapping = (mapping: Record<string, string>): Promise<string> => ImportAuth.hashBabyMapping(mapping);
+export const verifyImportAuthorization = (
   binding: ImportAuthorizationBinding | null | undefined,
-  live: ImportAuthorizationBinding
-): { ok: boolean; reason?: string } {
-  if (!binding) return { ok: false, reason: 'Missing import authorization binding.' };
-  if (!binding.sourceHash || binding.sourceHash !== live.sourceHash) {
-    return { ok: false, reason: 'Source files hash changed after authorization.' };
-  }
-  if (binding.accountId !== live.accountId) {
-    return { ok: false, reason: 'Authenticated account changed after authorization.' };
-  }
-  if (binding.familyId !== live.familyId) {
-    return { ok: false, reason: 'Destination family changed after authorization.' };
-  }
-  if (binding.babyId !== live.babyId) {
-    return { ok: false, reason: 'Destination baby changed after authorization.' };
-  }
-  if (binding.babyMappingHash !== live.babyMappingHash) {
-    return { ok: false, reason: 'Explicit baby mapping changed after authorization.' };
-  }
-  return { ok: true };
-}
-
-export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  if (!globalThis.crypto?.subtle) {
-    throw new Error('WebCrypto SHA-256 unavailable; cannot bind import authorization.');
-  }
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes as BufferSource);
-  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-export async function hashBabyMapping(mapping: Record<string, string>): Promise<string> {
-  const canonical = Object.entries(mapping || {})
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${k}=>${v}`)
-    .join('\n');
-  return sha256Hex(new TextEncoder().encode(canonical));
-}
+  live: Partial<ImportAuthorizationBinding> & { sources?: ImportSourceFile[]; babyMapping?: Record<string, string> }
+): Promise<{ ok: boolean; reason?: string }> => ImportAuth.verifyImportAuthorization(binding, live);
 
 export async function readImportSourceFiles(files: File[]): Promise<{ sources: ImportSourceFile[]; batchHash: string }> {
   const sources: ImportSourceFile[] = await Promise.all(
@@ -450,7 +420,23 @@ export async function previewLegacyBackupImport(
         });
         continue;
       }
-      throw new Error(`${src.name}: ${msg}`);
+      // Never silently drop a corrupt or wrong-password file: record it in perFileSummaries and block import
+      allWarnings.push(`${src.name}: ${msg}`);
+      allInvalidRows.push({ fileName: src.name, error: msg });
+      perFileSummaries.push({
+        name: src.name,
+        sha256: src.sha256,
+        format: 'error',
+        entries: 0,
+        measures: 0,
+        appointments: 0,
+        observations: 0,
+        rejectedRows: 1,
+        conflicts: 0,
+        warnings: [msg],
+        isReferenceOnly: false,
+      });
+      continue;
     }
 
     const isReferenceOnly = parsed.sourceFormat === 'daily_summary_csv';

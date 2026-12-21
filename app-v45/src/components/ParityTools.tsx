@@ -146,6 +146,8 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
       setImportPreview({
         ...prev,
         sourceHash: importSourceHash,
+        rawSources: importFiles,
+        explicitBabyMapping: { ...nextBabyMap },
         targetBabyId: activeBaby?.id || null,
         authorizationBinding: {
           sourceHash: importSourceHash,
@@ -176,13 +178,12 @@ export const ParityTools: React.FC<ParityToolsProps> = ({
 
   async function handleExecuteImport() {
     if (!importPreview || !authorizeImport || importPreview.requiresResolution) return;
-    const liveMappingHash = await hashBabyMapping(explicitBabyMapping);
-    const check = verifyImportAuthorization(importPreview.authorizationBinding, {
-      sourceHash: importSourceHash,
+    const check = await verifyImportAuthorization(importPreview.authorizationBinding, {
+      sources: importFiles,
       accountId,
       familyId,
       babyId: activeBaby?.id || null,
-      babyMappingHash: liveMappingHash,
+      babyMapping: explicitBabyMapping,
     });
     if (!check.ok) {
       setAuthorizeImport(false);

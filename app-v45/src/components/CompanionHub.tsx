@@ -16,9 +16,11 @@ const SUMMARY_KINDS = [
 export function CompanionHub({
   activeBaby,
   records,
+  locale = 'en',
 }: {
   activeBaby: BabyProfile | null;
   records: CareRecordItem[];
+  locale?: string;
 }) {
   const [question, setQuestion] = useState('');
   const [chatLog, setChatLog] = useState<Array<{ q: string; a: string; status: string; sources: any[] }>>([]);

@@ -199,30 +199,27 @@ await test('P0 Multi-format batch (.fcbackup, .vault.csv, legacy JSON, CSV), wro
   assert.ok(pBad.invalidRows.length >= 1, 'Malformed date/time row must be surfaced in invalidRows');
 });
 
-await test('P0 Authorization binding refuses Account B, another family, another baby, or changed source hash at persistence', async () => {
-  // Mirrors verifyImportAuthorization in app-v45/src/lib/parityBridge.ts and handleImportAuthorizedLegacyPlan in App.tsx
-  function verifyBinding(binding, live) {
-    if (!binding || !binding.sourceHash) return { ok: false, reason: 'missing' };
-    if (binding.sourceHash !== live.sourceHash) return { ok: false, reason: 'sourceHash' };
-    if (binding.accountId !== live.accountId) return { ok: false, reason: 'accountId' };
-    if (binding.familyId !== live.familyId) return { ok: false, reason: 'familyId' };
-    if (binding.babyId !== live.babyId) return { ok: false, reason: 'babyId' };
-    if (binding.babyMappingHash !== live.babyMappingHash) return { ok: false, reason: 'babyMappingHash' };
-    return { ok: true };
-  }
+await test('P0 Authorization binding (real shipped ImportAuth) refuses Account B, another family, another baby, changed mapping, or mutated file bytes', async () => {
+  const ImportAuth = require('../src/v44/migration/importAuthorization.js');
+  const fileBytes = new TextEncoder().encode('Bebé;Data;Hora;Tipo\nSynthetic;2026-12-20;10:00;Alimentação');
+  const sources = [{ name: 'detailed.csv', bytes: fileBytes }];
+  const mapping = { 'Synthetic Baby': 'baby-1' };
+  const sourceHash = await ImportAuth.computeBatchHash(sources);
+  const babyMappingHash = await ImportAuth.hashBabyMapping(mapping);
   const authByA = {
-    sourceHash: 'a'.repeat(64),
+    sourceHash,
     accountId: 'user-A',
     familyId: 'fam-1',
     babyId: 'baby-1',
-    babyMappingHash: 'm'.repeat(64),
+    babyMappingHash,
   };
-  assert.equal(verifyBinding(authByA, { ...authByA }).ok, true);
-  assert.equal(verifyBinding(authByA, { ...authByA, accountId: 'user-B' }).ok, false, 'Account B must be refused');
-  assert.equal(verifyBinding(authByA, { ...authByA, familyId: 'fam-2' }).ok, false, 'Another family must be refused');
-  assert.equal(verifyBinding(authByA, { ...authByA, babyId: 'baby-2' }).ok, false, 'Another baby must be refused');
-  assert.equal(verifyBinding(authByA, { ...authByA, sourceHash: 'b'.repeat(64) }).ok, false, 'Changed file hash must be refused');
-  assert.equal(verifyBinding(authByA, { ...authByA, babyMappingHash: 'x'.repeat(64) }).ok, false, 'Changed baby mapping must be refused');
+  assert.equal((await ImportAuth.verifyImportAuthorization(authByA, { sources, accountId: 'user-A', familyId: 'fam-1', babyId: 'baby-1', babyMapping: mapping })).ok, true);
+  assert.equal((await ImportAuth.verifyImportAuthorization(authByA, { sources, accountId: 'user-B', familyId: 'fam-1', babyId: 'baby-1', babyMapping: mapping })).ok, false, 'Account B must be refused');
+  assert.equal((await ImportAuth.verifyImportAuthorization(authByA, { sources, accountId: 'user-A', familyId: 'fam-2', babyId: 'baby-1', babyMapping: mapping })).ok, false, 'Another family must be refused');
+  assert.equal((await ImportAuth.verifyImportAuthorization(authByA, { sources, accountId: 'user-A', familyId: 'fam-1', babyId: 'baby-2', babyMapping: mapping })).ok, false, 'Another baby must be refused');
+  assert.equal((await ImportAuth.verifyImportAuthorization(authByA, { sources, accountId: 'user-A', familyId: 'fam-1', babyId: 'baby-1', babyMapping: { 'Synthetic Baby': 'baby-2' } })).ok, false, 'Changed baby mapping must be refused');
+  const mutatedSources = [{ name: 'detailed.csv', bytes: new TextEncoder().encode('MUTATED_BYTES') }];
+  assert.equal((await ImportAuth.verifyImportAuthorization(authByA, { sources: mutatedSources, accountId: 'user-A', familyId: 'fam-1', babyId: 'baby-1', babyMapping: mapping })).ok, false, 'Mutated file bytes must be refused at persistence');
 });
 
 console.log(`\nALL V5.5.1 UNIVERSAL MIGRATION TESTS PASSED (${passed}/${passed})`);

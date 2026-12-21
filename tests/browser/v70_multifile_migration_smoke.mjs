@@ -272,7 +272,32 @@ try {
   })()`);
   assert.ok(idempotentText.includes('Duplicates excluded: 4'), 'Re-importing same 4-file batch must exclude 4 duplicates; got: ' + idempotentText.slice(0, 800));
 
-  console.log('PASS: v70_multifile_migration_smoke (4-file batch: detailed + growth + appointments + daily-summary reference -> 5/5 verified persisted, re-import excludes 4/4 duplicates)');
+  // Negative batch test: corrupt file + valid CSV in the same batch -> BOTH listed in per-file summary, import stays blocked
+  await evalJs(`(async () => {
+    const input = document.querySelector('#imp-json');
+    const dt = new DataTransfer();
+    dt.items.add(new File([${JSON.stringify(DETAILED_CSV)}], 'detailed.csv', { type: 'text/csv' }));
+    dt.items.add(new File(['CORRUPT_BINARY_GARBAGE_%%%'], 'corrupt.csv', { type: 'text/csv' }));
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await sleep(400);
+  await evalJs(`(() => {
+    const btns = Array.from(document.querySelectorAll('button'));
+    const prev = btns.find((b) => /pré-visualizar|preview|previsualizar/i.test(b.textContent || '') && !b.disabled);
+    if (prev) prev.click();
+  })()`);
+  await sleep(600);
+  const corruptBatch = await evalJs(`(() => {
+    const ul = document.querySelector('[data-testid="per-file-summary"]');
+    const card = document.querySelector('#imp-json')?.closest('section');
+    const imp = card ? Array.from(card.querySelectorAll('button')).find((b) => /importar agora|import now|importar ahora/i.test(b.textContent || '')) : null;
+    return { summary: ul ? ul.textContent : '', disabled: Boolean(imp && imp.disabled) };
+  })()`);
+  assert.ok(corruptBatch.summary.includes('detailed.csv') && corruptBatch.summary.includes('corrupt.csv'), 'Both valid and corrupt files must be listed (none omitted silently)');
+  assert.equal(corruptBatch.disabled, true, 'Import must remain blocked when a batch contains a corrupt file');
+
+  console.log('PASS: v70_multifile_migration_smoke (4-file batch persisted + 4/4 idempotent re-import + corrupt-file batch blocked with all files listed)');
 } finally {
   ws.close();
   chrome.kill();
