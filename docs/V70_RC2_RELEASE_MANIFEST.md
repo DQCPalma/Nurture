@@ -15,8 +15,29 @@
 | Android RC APK | `D:\AI Projects\Nurture\native\mobile\android\app\build\outputs\apk\debug\app-debug.apk` | 13,836,424 | `a13231fc4daab8ee6d46806043d9b3f34303e8e75b1013d451d58fa7c2bdb74b` | `7.0.0-rc.2` | `70001` | `pt.francisco.babycare.rc` | Debug-signed (`CN=Android Debug, O=Android, C=US`, SHA-256 `42f82c535c52e87f55601461c4f30216dd49eea4e55430990f118e7783f889bf`); side-by-side private RC test build | `7f4e802` |
 | Android RC AAB | `D:\AI Projects\Nurture\native\mobile\android\app\build\outputs\bundle\debug\app-debug.aab` | 12,175,866 | `b7b15e9eb43358d1c473901f58a658539460c28b01de0a41d79271a700e1d07c` | `7.0.0-rc.2` | `70001` | `pt.francisco.babycare.rc` | **Debug-signed — NOT FOR GOOGLE PLAY** (`CN=Android Debug, O=Android, C=US`, SHA-256 `42f82c535c52e87f55601461c4f30216dd49eea4e55430990f118e7783f889bf`). Production release keystore is not present in this environment; no replacement key was created. | `7f4e802` |
 
-## Android Emulator Acceptance (`nurture35`, `adb -e` only)
+## Acceptance Results (Verified by Operator, Synthetic Data Only)
 
-- **Emulator boot & cleanup:** Booted cleanly (`sys.boot_completed=1`) and closed cleanly (`adb -e emu kill` -> `OK`).
-- **WebView CDP automation (Steps 1–4: rc.1 data creation & restart persistence, rc.1 -> rc.2 `-r` upgrade data preservation, encrypted export/clear/re-import, in-app notification permission allow/deny):** **not tested** — `webview_devtools_remote_<pid>` did not expose a CDP target on `rc.1` (`AssertionError: WebView CDP target not found`), so headless WebView value readback could not be completed without modifying native code.
-- **Family package isolation:** `pt.francisco.babycare` was never touched, uninstalled, or cleared.
+- **Overall Status:** **ACCEPTED** as release candidate `7.0.0-rc.2` (release commit `7f4e802`) for synthetic-data testing. Not approved for production, Google Play, or real family data.
+- **Artifact Integrity (Operator):** EXE, APK, AAB, and web zip hashes verified matching this manifest; CI green on `7f4e802` and `dea349b`.
+- **Windows RC (`Nurture-RC-Setup-7.0.0-rc.2.exe`, run by Operator):**
+  - Update from `rc.1` kept **57 of 57** records.
+  - `rc.1` backup restored with `caregiver` preserved.
+  - `rc.2` encrypted export -> clear -> restore produced **57 of 57** identical records across compared fields (`time`, `type`, `ml`, `minutes`, `method`, `diaper`, `growth`, `title`, `note`, `caregiver`), with no invented diaper values.
+  - Native Save As dialog wrote a valid encrypted file.
+  - Existing family app files unchanged (0 differences).
+  - Visual confirmation of a Windows toast notification: not confirmed.
+- **Android `nurture35` (`pt.francisco.babycare.rc`, `versionCode 70001`, run by Operator via WebView CDP):**
+  - After reinstalling `rc.1`, restart persistence verified **57 of 57** records.
+  - Install-over-update to `rc.2` (`versionCode 70001`) preserved **57 of 57** records.
+  - Encrypted export through share sheet, wrong-password rejection, clear, and restore verified **57 of 57** records.
+  - Notification permission denied: correct message shown.
+  - Notification permission allowed: **PASS** with caveat (see Known Issue #1 below).
+  - Existing family package (`pt.francisco.babycare`) untouched; emulator closed.
+
+## Known Issues Recorded for Next Version (Non-Blocking for `rc.2`)
+
+1. **Android first test notification:** The plugin opens the system "Alarms & reminders" screen without explanation and shows no message until the user returns, after which the notification is posted. Use an inexact notification for the test or explain the screen first.
+2. **Android RC launcher label:** Currently labelled `"Nurture"`, identical to the family app; should be labelled `"Nurture RC"`.
+3. **Backup restore timezone prompt:** Restoring the app's own backup asks for a timezone for each baby's birth time as free text; export the timezone with the backup or provide a selector.
+4. **Clean-profile browser test (`tests/browser/v70_encrypted_export_smoke.mjs`):** Writes an object instead of the `[key, record]` array format used by the sync engine and does not assert 0 records after reload; fix in a future test-only commit.
+5. **Windows Save As dialog title:** Displays an internal blob address in the dialog title.
