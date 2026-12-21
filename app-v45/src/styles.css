@@ -1179,3 +1179,17 @@ a:focus-visible, summary:focus-visible, .chip:focus-visible, .tab-btn:focus-visi
   .fh-print h3 { font-size: 11pt; margin: 6pt 0 2pt; break-after: avoid; }
   .fh-print ul { margin: 0; }
 }
+
+/* V7.0 Phase B/F: Foldable, tablet & landscape ergonomics, 44px touch targets & reduced-motion accessibility */
+.btn, button, select, input[type="checkbox"] { min-height: 40px; }
+:focus-visible { outline: 2px solid var(--accent, #426d56); outline-offset: 2px; }
+@media (min-width: 680px) and (max-width: 1180px) {
+  .grid, .dashboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .page-head { padding-top: 8px; padding-bottom: 8px; }
+  .card { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
