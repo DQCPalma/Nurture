@@ -1187,7 +1187,9 @@ a:focus-visible, summary:focus-visible, .chip:focus-visible, .tab-btn:focus-visi
   .grid, .dashboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 }
 @media (orientation: landscape) and (max-height: 540px) {
-  .page-head { padding-top: 8px; padding-bottom: 8px; }
+  .page-head { padding-top: 8px; padding-bottom: 8px; gap: 8px; }
+  .page-head .row { flex-wrap: nowrap; gap: 6px; flex-shrink: 0; }
+  .page-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .card { padding: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {

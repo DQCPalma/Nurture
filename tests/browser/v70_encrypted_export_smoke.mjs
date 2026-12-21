@@ -117,8 +117,14 @@ try {
     if (btn) btn.click();
   })()`);
   await sleep(600);
-  const wrongPassHasPreview = await evalJs(`Boolean(document.querySelector('[data-testid="per-file-summary"]'))`);
-  assert.equal(wrongPassHasPreview, false, 'Wrong password must NOT produce a valid import preview');
+  const wrongPassCheck = await evalJs(`(() => {
+    const hasPrev = Boolean(document.querySelector('[data-testid="per-file-summary"]'));
+    const bodyText = document.body.innerText || '';
+    const hasErr = /incorret|wrong|incorrect|invalid|erro|error|falh|fail|decrypt|palavra-passe|password/i.test(bodyText);
+    return { hasPrev, hasErr };
+  })()`);
+  assert.equal(wrongPassCheck.hasPrev, false, 'Wrong password must NOT produce a valid import preview');
+  assert.equal(wrongPassCheck.hasErr, true, 'Wrong password must display a visible error message');
 
   // Now enter CORRECT password and preview -> must decrypt & list exported.fcbackup with >0 records
   await evalJs(`(() => {
@@ -133,14 +139,47 @@ try {
     const btn = Array.from(document.querySelectorAll('button')).find((b) => /pré-visualizar|preview|previsualizar/i.test(b.textContent || '') && !b.disabled);
     if (btn) btn.click();
   })()`);
-  await sleep(700);
+  await sleep(900);
   const goodPreview = await evalJs(`(() => {
     const ul = document.querySelector('[data-testid="per-file-summary"]');
     return ul ? ul.textContent : '';
   })()`);
   assert.ok(goodPreview.includes('exported.fcbackup') && goodPreview.includes('fcbackup_encrypted'), 'Correct password must decrypt and preview exported.fcbackup; got: ' + goodPreview);
 
-  console.log('PASS: v70_encrypted_export_smoke (UI AES-256-GCM export -> wrong password rejected -> correct password decrypted & previewed)');
+  // Resolve any explicit MISSING_TIMEZONE inputs with Europe/Lisbon before importing
+  await evalJs(`(async () => {
+    const card = document.querySelector('#imp-json')?.closest('section');
+    const inputs = card ? Array.from(card.querySelectorAll('ul input[type="text"]')) : [];
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    for (const inp of inputs) {
+      setter.call(inp, 'Europe/Lisbon');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  })()`);
+  await sleep(500);
+
+  // Complete the authorized import through the UI and verify reconciliation succeeds with 0 errors
+  await evalJs(`(() => {
+    const card = document.querySelector('#imp-json')?.closest('section');
+    const auth = card ? card.querySelector('input[type="checkbox"]') : null;
+    if (auth && !auth.checked) auth.click();
+  })()`);
+  await sleep(300);
+  await evalJs(`(() => {
+    const card = document.querySelector('#imp-json')?.closest('section');
+    const imp = card ? Array.from(card.querySelectorAll('button')).find((b) => /importar agora|import now|importar ahora/i.test(b.textContent || '') && !b.disabled) : null;
+    if (imp) imp.click();
+  })()`);
+  await sleep(1200);
+  const importResult = await evalJs(`(() => {
+    const card = document.querySelector('#imp-json')?.closest('section');
+    return card ? card.innerText : '';
+  })()`);
+  assert.ok(/Errors 0\s*·\s*OK|Erros 0\s*·\s*OK/i.test(importResult), 'Authorized encrypted re-import must complete with Errors 0 · OK; got: ' + importResult.slice(-250));
+
+  console.log('PASS: v70_encrypted_export_smoke (UI AES-256-GCM export -> wrong password visible error -> correct password decrypted, authorized & imported with Errors 0 · OK)');
 } finally {
   ws.close();
   chrome.kill();

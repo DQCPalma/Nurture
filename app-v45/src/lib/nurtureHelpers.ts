@@ -45,6 +45,8 @@ const H: Record<string, [string, string, string]> = {
   handover: ['Passagem', 'Handover', 'Relevo'], handover_ack: ['Passagem lida', 'Handover read', 'Relevo leído'], task: ['Tarefa', 'Task', 'Tarea'], milestone: ['Marco observado', 'Milestone observed', 'Hito observado'],
   solid_food: ['Alimentação sólida', 'Solid food', 'Alimentación sólida'], memory: ['Memória', 'Memory', 'Recuerdo'],
   demo_mom: ['Mãe (Demo)', 'Mother (Demo)', 'Madre (Demo)'], demo_dad: ['Pai (Demo)', 'Father (Demo)', 'Padre (Demo)'],
+  demo_grandma: ['Avó (Demo)', 'Grandmother (Demo)', 'Abuela (Demo)'], demo_visit: ['Consulta (Demo)', 'Clinic (Demo)', 'Consulta (Demo)'],
+  demo_routine_visit: ['Consulta de rotina (Demo)', 'Routine checkup (Demo)', 'Consulta de rutina (Demo)'],
   sync_conflict: ['Alteração em conflito · rever', 'Conflicting change · review', 'Cambio en conflicto · revisar'],
   sync_syncing: ['A sincronizar…', 'Syncing…', 'Sincronizando…'], offline: ['Sem ligação', 'Offline', 'Sin conexión'],
   to_send: ['por enviar', 'to send', 'por enviar'], saved_locally: ['guardado localmente', 'saved locally', 'guardado localmente'],
@@ -338,7 +340,7 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
       weight_g: g.w,
       length_cm: g.l,
       head_cm: g.h,
-      caregiver: 'Consulta (Demo)',
+      caregiver: h('demo_visit'),
       note: 'Valor fictício',
     });
   });
@@ -352,7 +354,7 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
     at: new Date(now - 6 * D).toISOString(),
     note: '[milestone:cdc-2m-soc-1] Sorriu ao ouvir a voz pela manhã.',
     extraPayload: { milestoneId: 'cdc-2m-soc-1' },
-    caregiver: 'Mãe (Demo)',
+    caregiver: h('demo_mom'),
   });
   records.push({
     id: `demo-obs-ms-2`,
@@ -362,7 +364,7 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
     at: new Date(now - 2 * D).toISOString(),
     note: '[milestone:cdc-2m-mot-1] Levantou a cabeça durante tummy time.',
     extraPayload: { milestoneId: 'cdc-2m-mot-1' },
-    caregiver: 'Pai (Demo)',
+    caregiver: h('demo_dad'),
   });
 
   // Baby 2 (Tomás Demo): 14 days of formula feeding + 3 weights (demonstrates preterm corrected age & ml/kg)
@@ -381,7 +383,7 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
         method: 'formula',
         ml: 120 + ((d + hr) % 3) * 10,
         diaper: hr % 2 === 1 ? 'wet' : 'both',
-        caregiver: 'Pai (Demo)',
+        caregiver: h('demo_dad'),
       });
     }
   }
@@ -399,7 +401,7 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
       weight_g: g.w,
       length_cm: g.l,
       head_cm: g.h,
-      caregiver: 'Consulta (Demo)',
+      caregiver: h('demo_visit'),
       note: 'Valor fictício',
     });
   });
@@ -412,19 +414,19 @@ export function buildSyntheticDemoSeed(): { babies: BabyProfile[]; records: Care
       id, collection: 'observations', babyId: b1, type: 'observation', at: iso(offset), caregiver, note,
       extraPayload: coord ? { coord: { v: 1, ...coord } } : undefined,
     });
-  for (const [id, offset, caregiver] of [['demo-dup-a', -100 * 60000, 'Avó (Demo)'], ['demo-dup-b', -98 * 60000, 'Mãe (Demo)']] as const) {
+  for (const [id, offset, caregiver] of [['demo-dup-a', -100 * 60000, h('demo_grandma')], ['demo-dup-b', -98 * 60000, h('demo_mom')]] as const) {
     records.push({ id, collection: 'care_records', babyId: b1, type: 'feed', at: iso(offset), method: 'formula', ml: 110, caregiver, note: '' });
   }
-  records.push({ id: 'demo-diaper-1', collection: 'care_records', babyId: b1, type: 'diaper', at: iso(-70 * 60000), diaper: 'both', caregiver: 'Avó (Demo)', note: '' });
-  obs('demo-note-1', -5 * H, 'Avó (Demo)', 'Esteve bem-disposta no passeio.');
-  obs('demo-ho-1', -26 * H, 'Pai (Demo)', 'Saco das fraldas reposto.', { kind: 'handover' });
-  obs('demo-ho-1-ack', -25.5 * H, 'Mãe (Demo)', 'Passagem lida', { kind: 'handover_ack', ref: 'demo-ho-1' });
-  obs('demo-ho-2', -1 * H, 'Avó (Demo)', 'O casaco está na cadeira. Biberões lavados.', { kind: 'handover' });
-  obs('demo-task-1', -20 * H, 'Mãe (Demo)', 'Comprar fraldas', { kind: 'task', category: 'care', due: iso(20 * H) });
-  obs('demo-task-2', -30 * H, 'Pai (Demo)', 'Levar o boletim de saúde', { kind: 'task', category: 'appointment', due: null });
-  obs('demo-task-3', -30 * H, 'Pai (Demo)', 'Lavar a roupa da cama', { kind: 'task', category: 'care', due: null });
-  obs('demo-task-3-done', -8 * H, 'Avó (Demo)', 'Tarefa concluída: Lavar a roupa da cama', { kind: 'task_state', ref: 'demo-task-3', done: true });
-  records.push({ id: 'demo-appt-1', collection: 'appointments', babyId: b1, type: 'appointment', at: iso(3 * D), title: 'Consulta de rotina (Demo)', caregiver: 'Mãe (Demo)', note: '' });
+  records.push({ id: 'demo-diaper-1', collection: 'care_records', babyId: b1, type: 'diaper', at: iso(-70 * 60000), diaper: 'both', caregiver: h('demo_grandma'), note: '' });
+  obs('demo-note-1', -5 * H, h('demo_grandma'), 'Esteve bem-disposta no passeio.');
+  obs('demo-ho-1', -26 * H, h('demo_dad'), 'Saco das fraldas reposto.', { kind: 'handover' });
+  obs('demo-ho-1-ack', -25.5 * H, h('demo_mom'), 'Passagem lida', { kind: 'handover_ack', ref: 'demo-ho-1' });
+  obs('demo-ho-2', -1 * H, h('demo_grandma'), 'O casaco está na cadeira. Biberões lavados.', { kind: 'handover' });
+  obs('demo-task-1', -20 * H, h('demo_mom'), 'Comprar fraldas', { kind: 'task', category: 'care', due: iso(20 * H) });
+  obs('demo-task-2', -30 * H, h('demo_dad'), 'Levar o boletim de saúde', { kind: 'task', category: 'appointment', due: null });
+  obs('demo-task-3', -30 * H, h('demo_dad'), 'Lavar a roupa da cama', { kind: 'task', category: 'care', due: null });
+  obs('demo-task-3-done', -8 * H, h('demo_grandma'), 'Tarefa concluída: Lavar a roupa da cama', { kind: 'task_state', ref: 'demo-task-3', done: true });
+  records.push({ id: 'demo-appt-1', collection: 'appointments', babyId: b1, type: 'appointment', at: iso(3 * D), title: h('demo_routine_visit'), caregiver: h('demo_mom'), note: '' });
 
   return { babies, records };
 }

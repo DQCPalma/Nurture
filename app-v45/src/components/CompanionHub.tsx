@@ -73,22 +73,39 @@ export function CompanionHub({
     setQuestion('');
   }
 
+  const isPt = String(locale).startsWith('pt');
+  const isEs = String(locale).startsWith('es');
+  const summaryLabel = (k: string) => ({
+    morning: isPt ? 'Manhã' : isEs ? 'Mañana' : 'Morning',
+    evening: isPt ? 'Fim do dia' : isEs ? 'Noche' : 'Evening',
+    '24h': '24h',
+    '7day': isPt ? '7 dias' : isEs ? '7 días' : '7 days',
+    weeklyDevelopment: isPt ? 'Desenvolvimento' : isEs ? 'Desarrollo' : 'Development',
+    caregiverHandover: isPt ? 'Passagem de turno' : isEs ? 'Relevo' : 'Handover',
+    pediatricAppointment: isPt ? 'Consulta pediatria' : isEs ? 'Cita pediatría' : 'Pediatric visit',
+  }[k] || k);
+  const priorityLabel = (p: string) => ({
+    high: isPt || isEs ? 'Importante' : 'Important',
+    medium: isPt ? 'Lembrete' : isEs ? 'Recordatorio' : 'Reminder',
+    low: 'Info',
+  }[p] || 'Info');
+
   return (
-    <section className="card" aria-label="Nurture Local Companion">
+    <section className="card" aria-label="Nurture Local Companion" data-testid="companion-hub">
       <div className="cardhead">
-        <h2>Local Companion (V6.0/V6.1)</h2>
-        <span className="pill">{AICompanion.ENGINE_META.honestLabel}</span>
+        <h2>{isPt ? 'Assistente Local' : isEs ? 'Asistente Local' : 'Local Companion'}</h2>
+        <span className="pill">{isPt ? 'Regras locais (sem IA externa)' : isEs ? 'Reglas locales (sin IA externa)' : 'Local rules (no external AI)'}</span>
       </div>
       <p className="muted" style={{ fontSize: 12, marginTop: 4 }} data-testid="companion-emergency-banner">
-        {String(locale).startsWith('pt')
+        {isPt
           ? 'Este assistente local apenas lê registos guardados e não deteta emergências. Se o bebé parecer doente ou em perigo, liga para o 112 ou SNS 24 (808 24 24 24).'
-          : String(locale).startsWith('es')
+          : isEs
             ? 'Este asistente local solo lee registros guardados y no detecta emergencias. Si el bebé parece enfermo o en peligro, llama al 112 o a urgencias.'
             : 'This local assistant only reads recorded logs and cannot recognize emergencies. If the baby seems unwell or in danger, call 112 / 911 or your local emergency services.'}
       </p>
 
       <div style={{ marginTop: 12 }}>
-        <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Structured Summaries</h3>
+        <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>{isPt ? 'Resumos estruturados' : isEs ? 'Resúmenes estructurados' : 'Structured Summaries'}</h3>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
           {SUMMARY_KINDS.map((k) => (
             <button
@@ -98,7 +115,7 @@ export function CompanionHub({
               style={{ fontSize: 12, padding: '6px 10px' }}
               onClick={() => setSummaryKind(k)}
             >
-              {k}
+              {summaryLabel(k)}
             </button>
           ))}
         </div>
@@ -109,25 +126,25 @@ export function CompanionHub({
       </div>
 
       <div style={{ marginTop: 14 }}>
-        <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Grounded Q&amp;A</h3>
+        <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>{isPt ? 'Perguntas sobre registos' : isEs ? 'Preguntas sobre registros' : 'Record Q&A'}</h3>
         <form onSubmit={handleAsk} className="row" style={{ gap: 8 }}>
           <input
             type="text"
-            aria-label="Ask local companion"
+            aria-label={isPt ? 'Perguntar ao assistente local' : isEs ? 'Preguntar al asistente local' : 'Ask local companion'}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Ask about feeding, sleep, growth, or appointments…"
+            placeholder={isPt ? 'Pergunta sobre tomas, sono, crescimento ou consultas…' : isEs ? 'Pregunta sobre tomas, sueño, crecimiento o citas…' : 'Ask about feeding, sleep, growth, or appointments…'}
             style={{ flex: 1 }}
           />
-          <button type="submit" className="btn primary">Ask</button>
+          <button type="submit" className="btn primary">{isPt ? 'Perguntar' : isEs ? 'Preguntar' : 'Ask'}</button>
         </form>
         {chatLog.map((item, idx) => (
           <div key={idx} style={{ marginTop: 8, padding: 10, borderRadius: 10, background: 'var(--surface-2)', fontSize: 13 }}>
             <p style={{ margin: '0 0 4px' }}><b>Q:</b> {item.q}</p>
-            <p style={{ margin: '0 0 4px' }}><b>A ({item.status}):</b> {item.a}</p>
+            <p style={{ margin: '0 0 4px' }}><b>A:</b> {item.a}</p>
             {item.sources.length > 0 && (
               <p className="muted" style={{ margin: 0, fontSize: 11 }}>
-                Sources: {item.sources.map((s: any) => s.source || s.id).join(' · ')}
+                {isPt ? 'Fontes' : isEs ? 'Fuentes' : 'Sources'}: {item.sources.map((s: any) => s.source || s.id).join(' · ')}
               </p>
             )}
           </div>
@@ -136,19 +153,19 @@ export function CompanionHub({
 
       <div style={{ marginTop: 14 }}>
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <h3 style={{ margin: 0, fontSize: 14 }}>Proactive Patterns &amp; Reminders</h3>
+          <h3 style={{ margin: 0, fontSize: 14 }}>{isPt ? 'Padrões e lembretes' : isEs ? 'Patrones y recordatorios' : 'Patterns & Reminders'}</h3>
           <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
             <input type="checkbox" checked={quietEnabled} onChange={(e) => setQuietEnabled(e.target.checked)} style={{ width: 'auto' }} />
-            Quiet hours (22:00–07:00)
+            {isPt ? 'Horas de silêncio (22:00–07:00)' : isEs ? 'Horas de silencio (22:00–07:00)' : 'Quiet hours (22:00–07:00)'}
           </label>
         </div>
         {proactive.signals.length === 0 ? (
-          <p className="muted" style={{ fontSize: 12 }}>No active proactive signals.</p>
+          <p className="muted" style={{ fontSize: 12 }}>{isPt ? 'Sem lembretes ativos.' : isEs ? 'Sin recordatorios activos.' : 'No active reminders.'}</p>
         ) : (
           proactive.signals.map((sig: any) => (
             <div key={sig.dedupKey} style={{ marginTop: 6, padding: 10, borderRadius: 10, background: 'var(--surface-2)', fontSize: 13 }}>
               <p style={{ margin: '0 0 4px' }}>
-                <b>[{sig.priority}]</b> {sig.title} {sig.suppressedByQuietHours ? '(held by quiet hours)' : ''}
+                <b>[{priorityLabel(sig.priority)}]</b> {sig.title} {sig.suppressedByQuietHours ? (isPt ? '(em silêncio)' : isEs ? '(en silencio)' : '(quiet hours)') : ''}
               </p>
               <p className="muted" style={{ margin: '0 0 6px', fontSize: 11 }}>{sig.disclaimer}</p>
               <div className="row" style={{ gap: 8 }}>

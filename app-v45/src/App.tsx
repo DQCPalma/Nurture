@@ -545,9 +545,10 @@ export function App() {
     const ml = feeds.reduce((s, r) => s + (typeof r.ml === 'number' ? r.ml : 0), 0);
     const hasMl = feeds.some((r) => typeof r.ml === 'number' && r.ml > 0);
     const diapers = todayRecords.filter((r) => r.type === 'diaper' || (r.type === 'feed' && r.diaper && r.diaper !== 'unknown')).length;
-    const sleepMin = todayRecords.filter((r) => r.type === 'sleep').reduce((s, r) => s + (r.minutes || 0), 0);
+    const h24 = Date.now() - 24 * 3600000;
+    const sleepMin = babyRecords.filter((r) => r.type === 'sleep' && Date.parse(r.at) >= h24 && Date.parse(r.at) <= Date.now()).reduce((s, r) => s + (r.minutes || 0), 0);
     return { feedCount: feeds.length, ml, hasMl, diapers, sleepMin };
-  }, [todayRecords]);
+  }, [todayRecords, babyRecords]);
 
   const dailySeries = useMemo(() => buildDailySeries(babyRecords, 7), [babyRecords]);
 
@@ -1152,7 +1153,7 @@ export function App() {
                       <div className="hero-metric">{formatElapsed(lastFeed.at)}</div>
                       <div className="muted">
                         {describeRecord(lastFeed).title}
-                        {lastFeed.caregiver ? ` · por ${lastFeed.caregiver}` : ''}
+                        {lastFeed.caregiver ? ` · ${locale === 'en' ? 'by' : 'por'} ${lastFeed.caregiver}` : ''}
                       </div>
                     </>
                   ) : (
@@ -1193,7 +1194,7 @@ export function App() {
                   <div className="stat-tile">
                     <div className="stat-label"><IconSleep size={14} /> {t('sleep')}</div>
                     <div className="stat-value">{todayStats.sleepMin > 0 ? formatDuration(todayStats.sleepMin) : '—'}</div>
-                    <div className="stat-sub">{t('total_today')}</div>
+                    <div className="stat-sub">24h</div>
                   </div>
                   <div className="stat-tile">
                     <div className="stat-label"><IconGrowth size={14} /> {t('last_weight')}</div>
@@ -1252,7 +1253,7 @@ export function App() {
                 <header className="page-head">
                   <div>
                     <h1 className="page-title">{t('nav_history')}</h1>
-                    <p className="page-sub">{activeBaby.name} · {filteredHistory.length} registo(s)</p>
+                    <p className="page-sub">{activeBaby.name} · {filteredHistory.length} {locale === 'en' ? 'record(s)' : locale === 'es-ES' ? 'registro(s)' : 'registo(s)'}</p>
                   </div>
                 </header>
 
@@ -1363,7 +1364,7 @@ export function App() {
                 onToast={(msg) => showToast(msg)}
               />
               <div style={{ marginTop: 16 }}>
-                <CompanionHub activeBaby={activeBaby} records={records} />
+                <CompanionHub activeBaby={activeBaby} records={records} locale={locale} />
               </div>
               </React.Suspense>
             )}
@@ -1382,7 +1383,7 @@ export function App() {
                 <ExpectingOnboardingCard />
                 <section className="card">
                   <div className="card-head">
-                    <h2 className="card-title">Perfis de bebé ({babies.length})</h2>
+                    <h2 className="card-title">{locale === 'en' ? 'Baby profiles' : locale === 'es-ES' ? 'Perfiles de bebé' : 'Perfis de bebé'} ({babies.length})</h2>
                     <button type="button" className="btn" onClick={() => setShowAddBaby(true)}>{t('ui_add_baby')}</button>
                   </div>
                   <ul className="timeline">
@@ -1393,7 +1394,9 @@ export function App() {
                           <div className="timeline-meta">{formatBabyAge(b.birth)}</div>
                         </div>
                         <button type="button" className={`chip ${b.id === activeBaby?.id ? 'active' : ''}`} onClick={() => setActiveBabyId(b.id)}>
-                          {b.id === activeBaby?.id ? 'Ativo' : 'Selecionar'}
+                          {b.id === activeBaby?.id
+                            ? (locale === 'en' ? 'Active' : locale === 'es-ES' ? 'Activo' : 'Ativo')
+                            : (locale === 'en' ? 'Select' : locale === 'es-ES' ? 'Seleccionar' : 'Selecionar')}
                         </button>
                       </li>
                     ))}
@@ -1434,14 +1437,18 @@ export function App() {
                   {!userId ? (
                     <>
                       <p className="muted" style={{ marginTop: 0 }}>
-                        Opcional: cria uma conta para sincronizar os registos automaticamente com outro cuidador.
+                        {locale === 'en'
+                          ? 'Optional: create an account to sync records automatically with another caregiver.'
+                          : locale === 'es-ES'
+                            ? 'Opcional: crea una cuenta para sincronizar los registros automáticamente con otro cuidador.'
+                            : 'Opcional: cria uma conta para sincronizar os registos automaticamente com outro cuidador.'}
                       </p>
                       <div className="field">
                         <label htmlFor="m-email">Email</label>
-                        <input id="m-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="pais@exemplo.com" />
+                        <input id="m-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={locale === 'en' ? 'parents@example.com' : 'pais@exemplo.com'} />
                       </div>
                       <div className="field">
-                        <label htmlFor="m-pass">Palavra-passe</label>
+                        <label htmlFor="m-pass">{locale === 'en' ? 'Password' : locale === 'es-ES' ? 'Contraseña' : 'Palavra-passe'}</label>
                         <input id="m-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
                       </div>
                       <div className="row">
